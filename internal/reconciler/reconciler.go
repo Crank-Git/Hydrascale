@@ -20,10 +20,12 @@ import (
 	"hydrascale/internal/config"
 	"hydrascale/internal/daemon"
 	"hydrascale/internal/dns"
+	"hydrascale/internal/execx"
 	"hydrascale/internal/hostaccess"
 	"hydrascale/internal/namespaces"
 	"hydrascale/internal/reach"
 	"hydrascale/internal/routing"
+	"hydrascale/internal/tsversion"
 )
 
 // ActionType represents the type of reconciliation action.
@@ -139,6 +141,10 @@ type Reconciler struct {
 	// setupHostAccess writes the namespace-side host access rules and the published port
 	// rules. A test replaces it.
 	setupHostAccess func(nsName string, index int, infraSubnet string, publish []string, ipv6 bool) error
+
+	// runner runs `tailscaled --version`. versionChecked holds true after the first check.
+	runner         execx.Runner
+	versionChecked bool
 
 	// reaper removes each host rule that names a veth device that is gone. New sets it
 	// when the namespace manager carries that ability.
@@ -383,6 +389,7 @@ func New(configPath string, ns namespaces.Manager, dm daemon.Manager, rt routing
 		// Only a Reconciler that drives the live host sends a packet. A test that passes
 		// a namespace manager double gets no prober, and it sets one with SetProber.
 		r.prober = reach.New()
+		r.runner = execx.OSRunner{}
 	}
 	if ha != nil {
 		ha.SetEventRecorder(r.RecordEvent)
@@ -921,6 +928,7 @@ func (r *Reconciler) Reconcile() error {
 	r.emit("reconcile_start", "", "")
 
 	r.checkHostFile()
+	r.checkTailscaledVersion()
 
 	desired, err := r.DesiredState()
 	if err != nil {
@@ -1651,4 +1659,42 @@ func acquireLock(path string) (func(), error) {
 		syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 		f.Close()
 	}, nil
+}
+
+// SetRunner replaces the runner that the version check of tailscaled uses. A Reconciler
+// with no runner skips the check. New sets a runner for a Reconciler that drives the host.
+func (r *Reconciler) SetRunner(run execx.Runner) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.runner = run
+}
+
+// checkTailscaledVersion records the event tailscaled.version_unsafe when the tailscaled
+// of the host is older than tsversion.Minimum, or when its version is unreadable.
+// It runs once, before the first tick starts a namespace tailscaled. It never stops the
+// tick: a daemon that refuses to start removes the access of the operator to every tailnet
+// after an update of Hydrascale.
+func (r *Reconciler) checkTailscaledVersion() {
+	r.mu.Lock()
+	run := r.runner
+	done := r.versionChecked
+	r.versionChecked = true
+	r.mu.Unlock()
+	if run == nil || done {
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	res, err := tsversion.Check(ctx, run)
+	switch {
+	case err != nil:
+		r.emit("tailscaled.version_unsafe", "", fmt.Sprintf(
+			"the daemon cannot read the version of tailscaled, so it cannot confirm the minimum %s: %v",
+			tsversion.Minimum, err))
+	case !res.Safe:
+		r.emit("tailscaled.version_unsafe", "", fmt.Sprintf(
+			"tailscaled %s is older than the minimum %s. Update tailscaled. Versions before %s hold known security defects.",
+			res.Found, res.Minimum, res.Minimum))
+	}
 }
