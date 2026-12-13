@@ -250,3 +250,41 @@ func TestShutdownRemovesTheNamespaceRulesOfTheRunningBackend(t *testing.T) {
 		t.Errorf("Shutdown removed the rules of the other backend: %v", got)
 	}
 }
+
+// A Shutdown removes the namespace rules of the running backend on every stop, so the next
+// start on the iptables backend must write each of them again.
+func TestARestartOnTheIptablesBackendWritesTheNamespaceRulesAgain(t *testing.T) {
+	log := &callLog{}
+	ns := &removerNS{mockNS: newMockNS(), log: log}
+	nsName := ns.GetName("corp")
+	ns.namespaces[nsName] = true
+	dm := newMockDaemon()
+	dm.healthy["corp"] = true
+	dm.statusResult = statusWithPeer("corp.ts.net", "peer", "100.64.0.2")
+	r := New(writePublishConfig(t), ns, dm, newMockRouting(), time.Second, newHostAccessManager(t), "10.200.0.0/16")
+	r.SetChainWriter(&fakeChainWriter{})
+	var setups []publishCall
+	r.setupHostAccess = func(name string, _ int, _ string, publish []string, ipv6 bool) error {
+		setups = append(setups, publishCall{nsName: name, publish: publish, ipv6: ipv6})
+		return nil
+	}
+
+	if err := r.Shutdown(); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+	if !slices.Contains(log.recorded(), "remove.iptables."+nsName) {
+		t.Fatalf("Shutdown removed no iptables rule of %s: %v", nsName, log.recorded())
+	}
+
+	if err := r.Reconcile(); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	// The host NAT and the listen DNAT come from EnsureForwardPath. The namespace NAT, the
+	// DNS DNAT and the published ports come from the host access setup.
+	if !slices.Contains(ns.pathNames, nsName) {
+		t.Errorf("the first tick wrote no host NAT for %s: %v", nsName, ns.pathNames)
+	}
+	if len(setups) != 1 || setups[0].nsName != nsName || !slices.Equal(setups[0].publish, []string{"tcp/22"}) {
+		t.Errorf("the first tick wrote the namespace rules %+v, want one setup of %s with tcp/22", setups, nsName)
+	}
+}

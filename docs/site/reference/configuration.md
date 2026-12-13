@@ -215,10 +215,21 @@ it names two remedies. The remedies and the step after a Docker switch are in [A
 - Host access is on for a tailnet, and a base chain on the hook `input` of another table
   jumps to the chain `ts-input` of the `tailscaled` of the host.
 
-When the key changes, the daemon finds the backend that holds its rules at start. It writes
-the rules of the new backend first. It removes the rules of the old backend after the write
-succeeds. A failed write leaves the old rules in place, and the daemon stops with the
-failure. The daemon then records the event `access.backend_switched`. See
+When the key changes, the switch runs once, at the start of the daemon and before the first
+tick. A reload does not run it. The daemon reads which backend holds its own rules: the chain
+`HYDRASCALE-FWD` for `iptables`, and the table `inet hydrascale` for `nftables`. It reads no
+rule of another program.
+
+If the other backend holds rules, the daemon writes the rules of the new backend first. It
+then removes the rules of the old backend, and it records the event `access.backend_switched`
+with the number of removed rules.
+
+If the write fails, the daemon records `access.write_failed`, keeps the old rules, and stops
+with a message. Systemd starts the daemon again, so the attempt repeats until the operator
+fixes the cause.
+
+If the removal fails, the daemon records `teardown.failed` with each failure and continues.
+The event still holds the count, and the next start tries the removal again. See
 [Events](events.md).
 
 ## The route table
