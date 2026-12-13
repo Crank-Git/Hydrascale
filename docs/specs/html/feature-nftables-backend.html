@@ -638,7 +638,7 @@ table ip6 mangle</code></pre>
 <li><strong>FR-nft-53</strong> — When the live backend differs from the key, the daemon writes the rules of
 </li>
 </ul>
-<p>the new backend first, and it removes the rules of the old backend after the write succeeds. A failed write deletes the rules that it wrote, leaves the old rules in place, and the daemon stops with the message that names the failure. The daemon exits with status 78 for a refusal at start, for a failed preflight check, and for a failed switch. The unit file lists status 78 in <code>RestartPreventExitStatus</code>, so systemd does not restart the daemon.</p>
+<p>the new backend first, and it removes the rules of the old backend after the write succeeds. A failed write deletes the rules that it wrote, leaves the old rules in place, and the daemon stops with the message that names the failure and exits with status 1. The daemon exits with status 78 for a decided refusal only: an <code>nft</code> below the minimum version, a host with no <code>nft</code> program, a foreign drop on the hook forward, a hook of <code>ts-input</code>, and an invalid <code>firewall_backend</code> value. Every other failure exits with status 1, and systemd starts the daemon again. These failures are a failed read of the ruleset, a kernel that refuses the preflight table, an <code>nft</code> that fails to run, and a failed switch. The unit file lists status 78 in <code>RestartPreventExitStatus</code>, so systemd does not restart the daemon after a refusal.</p>
 <ul>
 <li><strong>FR-nft-54</strong> — To remove the <code>iptables</code> backend, the daemon deletes the two jump rules,
 </li>
@@ -658,7 +658,7 @@ table ip6 mangle</code></pre>
 <li><strong>FR-nft-57</strong> — The daemon records the event <code>access.backend_switched</code> when the removal
 </li>
 </ul>
-<p>deleted at least one rule. The event names the old backend, the new backend, and the number of rules that the removal deleted. A switch to <code>nftables</code> also deletes each exact <code>iptables</code> NAT rule that an earlier start left, although the chain <code>HYDRASCALE-FWD</code> is absent. On the <code>iptables</code> backend, a stop of the daemon removes no NAT rule of a namespace.</p>
+<p>deleted at least one rule. The event names the old backend, the new backend, and the number of rules that the removal deleted. A switch to <code>nftables</code> also deletes each exact <code>iptables</code> NAT rule that an earlier start left, although the chain <code>HYDRASCALE-FWD</code> is absent. This removal runs once for each switch. The daemon records the backend that wrote the rules last in the file <code>/var/lib/hydrascale/firewall-backend</code>, with mode 0600. The removal runs when the file names <code>iptables</code>, when the file is absent, and when the chain <code>HYDRASCALE-FWD</code> exists. It does not run when the read of the live rules failed, and the daemon then records <code>teardown.failed</code>. The <code>iptables</code> commands of the removal carry the option <code>-w</code>. On the <code>iptables</code> backend, a stop of the daemon removes no NAT rule of a namespace.</p>
 <ul>
 <li><strong>FR-nft-58</strong> — The two backends hold the same reachability during the overlap, so the
 </li>

@@ -231,11 +231,13 @@ failed write left, keeps the old rules, and stops with a message.
 If the removal fails, the daemon records `teardown.failed` with each failure and continues.
 The next start tries the removal again. See [Events](events.md).
 
-A refusal at start, a failed preflight check, and a failed switch end the daemon with exit
-status 78. The unit file of the daemon holds `RestartPreventExitStatus=78`, so systemd does
+A decided refusal ends the daemon with exit status 78. Five causes give status 78: an `nft`
+program below the minimum version, a host with no `nft` program, a foreign drop on the hook
+forward, a hook of `ts-input`, and an invalid `firewall_backend` value. The unit file of the daemon holds `RestartPreventExitStatus=78`, so systemd does
 not restart the daemon. Fix the cause that the message names, and then run
 `systemctl restart hydrascale`. Any other failure exits with status 1, and systemd restarts
-the daemon after 5 seconds.
+the daemon after 5 seconds. These failures include a failed read of the ruleset, a kernel
+that refuses the preflight table, and a failed switch.
 
 ## The route table
 

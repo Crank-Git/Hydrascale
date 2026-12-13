@@ -266,12 +266,18 @@ foreign drops is empty. A table name does not identify a program, because Tailsc
 
 ## The daemon stops with exit status 78
 
-This section applies to the backend `nftables`. The daemon exits with status 78 in three
+This section applies to the backend `nftables`. The daemon exits with status 78 in five
 cases:
 
-- The preflight check fails.
-- Another table holds a drop that the daemon refuses.
-- The switch of the backend fails.
+- The `nft` program is below the minimum version.
+- The host holds no `nft` program.
+- Another table holds a drop on the hook forward that the daemon refuses.
+- The host `tailscaled` holds a hook of `ts-input`, and a tailnet has host access.
+- The value of `firewall_backend` is invalid.
+
+Any other failure exits with status 1, and systemd starts the daemon again after 5 seconds.
+These failures include a failed read of the ruleset, a kernel that refuses the preflight
+table, an `nft` that fails to run, and a failed switch.
 
 The unit file holds `RestartPreventExitStatus=78`, so systemd does not restart the daemon.
 A restart would repeat the failure every 5 seconds. Read the message, and fix the cause:
@@ -287,7 +293,7 @@ sudo systemctl restart hydrascale
 ```
 
 A failed switch deletes the rules that the new backend wrote, and the old rules stay in
-place. A unit file that an earlier version installed lacks the setting. Add the line
+place. The daemon exits with status 1 for it. A unit file that an earlier version installed lacks the setting. Add the line
 `RestartPreventExitStatus=78` to the section `[Service]` of
 `/etc/systemd/system/hydrascale.service`, and run `systemctl daemon-reload`.
 
