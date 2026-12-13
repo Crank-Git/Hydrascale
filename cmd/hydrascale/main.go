@@ -658,6 +658,7 @@ func serveCmd() *cobra.Command {
 			go func() {
 				for range reloadChan {
 					fmt.Println("Config reload triggered by SIGHUP")
+					r.CheckBackendReload()
 					if err := r.Reconcile(); err != nil {
 						fmt.Fprintf(os.Stderr, "SIGHUP reconcile error: %v\n", err)
 					}

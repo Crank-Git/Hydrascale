@@ -125,6 +125,8 @@ accepts it. The operator answered "Refuse + guide", the same as for the Docker c
 - **FR-nft-5** — `GET /api/status` carries the value in the field `access.backend`.
 - **FR-nft-6** — A change of the key takes effect when the daemon starts. The daemon reads
   the key once, and it reads no change of the key while it runs. The daemon has no switch on a reload.
+  A reload that finds a changed key keeps the running backend and records the event
+  `access.backend_reload_ignored`, which states that a restart applies the change.
 
 ### The preflight check
 
@@ -322,7 +324,7 @@ accepts it. The operator answered "Refuse + guide", the same as for the Docker c
   `ts-*` is a native nftables rule, the daemon records the event `access.tailscaled_mode`
   with the tables that it found. The daemon continues, because the table
   `inet hydrascale` does not depend on the mode of `tailscaled`. The daemon records the
-  event once for each namespace and each process. When the namespace holds no chain `ts-*`,
+  event once for each namespace and each start of its `tailscaled`. When the namespace holds no chain `ts-*`,
   the daemon records the event after three checks of `Running` in a row, because
   `tailscaled` can report `Running` before it writes its chains.
 - **FR-nft-51** — The daemon reads the ruleset of the namespace and never writes a table of `tailscaled`. The
@@ -389,8 +391,10 @@ because `tailscaled` writes its chains after it connects.
   them when the table `inet hydrascale` exists.
 - **FR-nft-53** — When the live backend differs from the key, the daemon writes the rules of
   the new backend first, and it removes the rules of the old backend after the write
-  succeeds. A failed write leaves the old rules in place, and the daemon refuses to
-  continue with the message that names the failure.
+  succeeds. A failed write deletes the rules that it wrote, leaves the old rules in place,
+  and the daemon stops with the message that names the failure. The daemon exits with status
+  78 for a refusal at start, for a failed preflight check, and for a failed switch. The unit
+  file lists status 78 in `RestartPreventExitStatus`, so systemd does not restart the daemon.
 - **FR-nft-54** — To remove the `iptables` backend, the daemon deletes the two jump rules,
   flushes and deletes `HYDRASCALE-FWD` and `HYDRASCALE-OUT` in `iptables` and `ip6tables`,
   and deletes the nat rules of FR-publish-7 and of the forward path on the host and in each
@@ -399,8 +403,11 @@ because `tailscaled` writes its chains after it connects.
   `delete table inet hydrascale` on the host and in each namespace.
 - **FR-nft-56** — The removal continues after a failed step. It collects each failure and
   returns them together, as `CLAUDE.md` requires.
-- **FR-nft-57** — The daemon records the event `access.backend_switched`. The event names the old
-  backend, the new backend, and the number of rules that the removal deleted.
+- **FR-nft-57** — The daemon records the event `access.backend_switched` when the removal
+  deleted at least one rule. The event names the old backend, the new backend, and the number of
+  rules that the removal deleted. A switch to `nftables` also deletes each exact `iptables` NAT
+  rule that an earlier start left, although the chain `HYDRASCALE-FWD` is absent. On the
+  `iptables` backend, a stop of the daemon removes no NAT rule of a namespace.
 - **FR-nft-58** — The two backends hold the same reachability during the overlap, so the
   overlap opens no path and closes no path. The overlap lasts one tick at most.
 - **FR-nft-59** — `hydrascale uninstall` and the removal of one tailnet remove the rules of

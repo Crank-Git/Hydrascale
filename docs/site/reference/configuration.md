@@ -194,7 +194,8 @@ The daemon rejects any other value when it loads the file. The message names the
 lists the two valid values. The loader stops at the first failure of the file.
 
 The daemon reads the key once, when it starts. A change of the key takes effect at the next
-restart of the daemon. The status answer of `GET /api/status` reports the value in the field
+restart of the daemon. A reload (`SIGHUP`) keeps the running backend and records the event
+`access.backend_reload_ignored`. The status answer of `GET /api/status` reports the value in the field
 `access.backend`, and the access view of the console shows it on the line `backend`.
 
 With `nftables`, the daemon runs a preflight check before it writes a rule. The check runs
@@ -224,13 +225,17 @@ If the other backend holds rules, the daemon writes the rules of the new backend
 then removes the rules of the old backend, and it records the event `access.backend_switched`
 with the number of removed rules.
 
-If the write fails, the daemon records `access.write_failed`, keeps the old rules, and stops
-with a message. Systemd starts the daemon again, so the attempt repeats until the operator
-fixes the cause.
+If the write fails, the daemon records `access.write_failed`. It deletes the rules that the
+failed write left, keeps the old rules, and stops with a message.
 
 If the removal fails, the daemon records `teardown.failed` with each failure and continues.
-The event still holds the count, and the next start tries the removal again. See
-[Events](events.md).
+The next start tries the removal again. See [Events](events.md).
+
+A refusal at start, a failed preflight check, and a failed switch end the daemon with exit
+status 78. The unit file of the daemon holds `RestartPreventExitStatus=78`, so systemd does
+not restart the daemon. Fix the cause that the message names, and then run
+`systemctl restart hydrascale`. Any other failure exits with status 1, and systemd restarts
+the daemon after 5 seconds.
 
 ## The route table
 

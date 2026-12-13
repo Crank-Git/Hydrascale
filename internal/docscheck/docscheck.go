@@ -62,7 +62,7 @@ func collectKeys(t reflect.Type, prefix string, keys *[]string) {
 // skips each test file. An event type is one of these:
 //   - The string literal that is the first argument of a call to a method named emit or
 //     RecordEvent or OnEvent. The control API records an event through RecordEvent, and the
-//     namespace manager records one through OnEvent.
+//     daemon manager records one through OnEvent.
 //   - The string literal value of a constant whose name holds "Event".
 //
 // EventTypes skips a call whose first argument is not a string literal, such as

@@ -827,8 +827,9 @@ func resolveHostUpstreams() []string {
 	return []string{"1.1.1.1"}
 }
 
-// TeardownHostAccess removes the three namespace-side host access iptables rules, and each
-// published port rule in both address families.
+// TeardownHostAccess removes the namespace-side host access rules. With the backend
+// iptables, they are three rules and each published port rule in both address families.
+// With the backend nftables, they are the table inet hydrascale of the namespace.
 // TeardownHostAccess returns the failed deletes together, and it treats a rule that is
 // already absent as success.
 //

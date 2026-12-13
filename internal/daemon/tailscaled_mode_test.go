@@ -161,3 +161,31 @@ func TestCheckHealthRecordsNothingWhenTheChainsAppearOnTheSecondCheck(t *testing
 		t.Errorf("events = %v, want none", *events)
 	}
 }
+
+func TestARestartedTailscaledGetsANewModeCheck(t *testing.T) {
+	m, events, base := modeManager(t, "nftables", noTailscaled)
+	rec := m.Runner.(*execx.Recorder)
+	call := startCall(t, base)
+	rec.ScriptStart(execx.StartResult{Pid: 4321}, call.Name, call.Args...)
+	m.Starter = rec
+
+	for i := 0; i < 5; i++ {
+		if _, err := m.CheckHealth("ns-corp", "corp"); err != nil {
+			t.Fatalf("CheckHealth: %v", err)
+		}
+	}
+	if len(*events) != 1 {
+		t.Fatalf("events before the restart = %v, want one", *events)
+	}
+	if err := m.Start("corp", "ns-corp", false); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	for i := 0; i < 5; i++ {
+		if _, err := m.CheckHealth("ns-corp", "corp"); err != nil {
+			t.Fatalf("CheckHealth: %v", err)
+		}
+	}
+	if len(*events) != 2 {
+		t.Errorf("events after the restart = %v, want a second one", *events)
+	}
+}

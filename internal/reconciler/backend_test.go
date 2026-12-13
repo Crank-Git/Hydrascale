@@ -3,6 +3,7 @@ package reconciler
 import (
 	"context"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -361,5 +362,43 @@ func TestUninstallRunsNoIptablesWriterOnAHostWithoutIptables(t *testing.T) {
 				t.Errorf("backend %s: Uninstall removed iptables rules without iptables: %v", backend, log.recorded())
 			}
 		}
+	}
+}
+
+func TestAReloadWithAChangedFirewallBackendKeepsTheBackendAndRecordsOneEvent(t *testing.T) {
+	cfgPath := writeAccessConfig(t, "", "alpha")
+	data, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgPath, append(data, []byte("firewall_backend: nftables\n")...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := New(cfgPath, newMockNS(), newMockDaemon(), newMockRouting(), time.Second, nil, "10.200.0.0/16")
+
+	r.CheckBackendReload()
+
+	if got := r.FirewallBackend(); got != config.BackendIptables {
+		t.Errorf("the backend is %q after the reload, want iptables", got)
+	}
+	count := 0
+	for _, e := range r.Events() {
+		if e.Type == "access.backend_reload_ignored" {
+			count++
+			if !strings.Contains(e.Message, "a restart applies the change") {
+				t.Errorf("the message %q does not say that a restart applies the change", e.Message)
+			}
+		}
+	}
+	if count != 1 {
+		t.Errorf("recorded %d access.backend_reload_ignored events, want 1: %v", count, r.Events())
+	}
+}
+
+func TestAReloadWithTheSameFirewallBackendRecordsNoEvent(t *testing.T) {
+	r := New(writeAccessConfig(t, "", "alpha"), newMockNS(), newMockDaemon(), newMockRouting(), time.Second, nil, "10.200.0.0/16")
+	r.CheckBackendReload()
+	if hasEvent(r, "access.backend_reload_ignored", "") {
+		t.Errorf("events = %v", r.Events())
 	}
 }

@@ -399,3 +399,19 @@ func (r *Reconciler) writeNewBackend(ctx context.Context) error {
 	}
 	return errors.Join(errs...)
 }
+
+// CheckBackendReload records access.backend_reload_ignored when the key firewall_backend in
+// the configuration file differs from the backend that the daemon runs. The daemon reads the
+// key once, at start, so a reload keeps the running backend and a restart applies the change.
+// CheckBackendReload records nothing when the file does not load, because the reload reports
+// that failure.
+func (r *Reconciler) CheckBackendReload() {
+	cfg, err := config.LoadConfig(r.configPath)
+	if err != nil {
+		return
+	}
+	if want := cfg.EffectiveFirewallBackend(); want != r.FirewallBackend() {
+		r.emit("access.backend_reload_ignored", "",
+			fmt.Sprintf("firewall_backend is %s in the file and the daemon runs %s; a restart applies the change", want, r.FirewallBackend()))
+	}
+}

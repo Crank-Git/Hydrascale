@@ -259,9 +259,37 @@ If the output holds a rule that jumps to `ts-input`, choose one remedy:
 - Set `firewall_backend: iptables` in the configuration file of Hydrascale, and restart
   the daemon.
 
-After a remedy, restart the daemon. The daemon records no further event when the set of
+The daemon exits with status 78 when it refuses to start, and systemd does not restart it.
+After a remedy, run `systemctl restart hydrascale`. The daemon records no further event when the set of
 foreign drops is empty. A table name does not identify a program, because Tailscale and
 `iptables-nft` write the same table names.
+
+## The daemon stops with exit status 78
+
+This section applies to the backend `nftables`. The daemon exits with status 78 in three
+cases:
+
+- The preflight check fails.
+- Another table holds a drop that the daemon refuses.
+- The switch of the backend fails.
+
+The unit file holds `RestartPreventExitStatus=78`, so systemd does not restart the daemon.
+A restart would repeat the failure every 5 seconds. Read the message, and fix the cause:
+
+```bash
+journalctl -u hydrascale -n 20
+```
+
+Then start the daemon again:
+
+```bash
+sudo systemctl restart hydrascale
+```
+
+A failed switch deletes the rules that the new backend wrote, and the old rules stay in
+place. A unit file that an earlier version installed lacks the setting. Add the line
+`RestartPreventExitStatus=78` to the section `[Service]` of
+`/etc/systemd/system/hydrascale.service`, and run `systemctl daemon-reload`.
 
 ## The event `access.tailscaled_mode`
 

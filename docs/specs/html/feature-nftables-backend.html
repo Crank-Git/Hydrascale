@@ -332,7 +332,7 @@ body.rv-open .layout { padding-right:21rem; }
 <li><strong>FR-nft-6</strong> — A change of the key takes effect when the daemon starts. The daemon reads
 </li>
 </ul>
-<p>the key once, and it reads no change of the key while it runs. The daemon has no switch on a reload.</p>
+<p>the key once, and it reads no change of the key while it runs. The daemon has no switch on a reload. A reload that finds a changed key keeps the running backend and records the event <code>access.backend_reload_ignored</code>, which states that a restart applies the change.</p>
 <h4 id="nftables-backend-the-preflight-check">The preflight check</h4>
 <ul>
 <li><strong>FR-nft-7</strong> — With <code>firewall_backend: nftables</code>, the daemon needs the program <code>nft</code> in
@@ -599,7 +599,7 @@ body.rv-open .layout { padding-right:21rem; }
 <li><strong>FR-nft-50</strong> — When <code>tailscaled</code> reaches the state <code>Running</code>, the daemon reads the
 </li>
 </ul>
-<p>namespace with <code>ip netns exec &lt;namespace&gt; nft -j list ruleset</code>. When no rule of a chain <code>ts-*</code> is a native nftables rule, the daemon records the event <code>access.tailscaled_mode</code> with the tables that it found. The daemon continues, because the table <code>inet hydrascale</code> does not depend on the mode of <code>tailscaled</code>. The daemon records the event once for each namespace and each process. When the namespace holds no chain <code>ts-*</code>, the daemon records the event after three checks of <code>Running</code> in a row, because <code>tailscaled</code> can report <code>Running</code> before it writes its chains.</p>
+<p>namespace with <code>ip netns exec &lt;namespace&gt; nft -j list ruleset</code>. When no rule of a chain <code>ts-*</code> is a native nftables rule, the daemon records the event <code>access.tailscaled_mode</code> with the tables that it found. The daemon continues, because the table <code>inet hydrascale</code> does not depend on the mode of <code>tailscaled</code>. The daemon records the event once for each namespace and each start of its <code>tailscaled</code>. When the namespace holds no chain <code>ts-*</code>, the daemon records the event after three checks of <code>Running</code> in a row, because <code>tailscaled</code> can report <code>Running</code> before it writes its chains.</p>
 <ul>
 <li><strong>FR-nft-51</strong> — The daemon reads the ruleset of the namespace and never writes a table of <code>tailscaled</code>. The
 </li>
@@ -638,7 +638,7 @@ table ip6 mangle</code></pre>
 <li><strong>FR-nft-53</strong> — When the live backend differs from the key, the daemon writes the rules of
 </li>
 </ul>
-<p>the new backend first, and it removes the rules of the old backend after the write succeeds. A failed write leaves the old rules in place, and the daemon refuses to continue with the message that names the failure.</p>
+<p>the new backend first, and it removes the rules of the old backend after the write succeeds. A failed write deletes the rules that it wrote, leaves the old rules in place, and the daemon stops with the message that names the failure. The daemon exits with status 78 for a refusal at start, for a failed preflight check, and for a failed switch. The unit file lists status 78 in <code>RestartPreventExitStatus</code>, so systemd does not restart the daemon.</p>
 <ul>
 <li><strong>FR-nft-54</strong> — To remove the <code>iptables</code> backend, the daemon deletes the two jump rules,
 </li>
@@ -655,10 +655,10 @@ table ip6 mangle</code></pre>
 </ul>
 <p>returns them together, as <code>CLAUDE.md</code> requires.</p>
 <ul>
-<li><strong>FR-nft-57</strong> — The daemon records the event <code>access.backend_switched</code>. The event names the old
+<li><strong>FR-nft-57</strong> — The daemon records the event <code>access.backend_switched</code> when the removal
 </li>
 </ul>
-<p>backend, the new backend, and the number of rules that the removal deleted.</p>
+<p>deleted at least one rule. The event names the old backend, the new backend, and the number of rules that the removal deleted. A switch to <code>nftables</code> also deletes each exact <code>iptables</code> NAT rule that an earlier start left, although the chain <code>HYDRASCALE-FWD</code> is absent. On the <code>iptables</code> backend, a stop of the daemon removes no NAT rule of a namespace.</p>
 <ul>
 <li><strong>FR-nft-58</strong> — The two backends hold the same reachability during the overlap, so the
 </li>

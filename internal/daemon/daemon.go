@@ -350,6 +350,12 @@ func (m *RealManager) Start(tailnetID string, namespaceName string, allowUnprote
 		return fmt.Errorf("failed to create state dir: %w", err)
 	}
 
+	// A new tailscaled writes its own tables, so the earlier mode check no longer holds.
+	m.modeMu.Lock()
+	delete(m.modeChecked, namespaceName)
+	delete(m.modeMissing, namespaceName)
+	m.modeMu.Unlock()
+
 	socketPath := filepath.Join(stateDir, "tailscaled.sock")
 	// Remove stale socket from previous run
 	os.Remove(socketPath)
@@ -577,7 +583,8 @@ func (n nsRunner) Run(ctx context.Context, name string, args ...string) ([]byte,
 	return n.inner.Run(ctx, "ip", full...)
 }
 
-// checkTailscaledMode reads the tables of a namespace once per process. With the backend
+// checkTailscaledMode reads the tables of a namespace once per start of tailscaled. Start
+// clears the result of the namespace, so a restarted tailscaled gets a new check. With the backend
 // nftables, it records access.tailscaled_mode when tailscaled did not write its rules in nftables.
 // It only reads and only records: the table of the daemon does not depend on the mode of
 // tailscaled, so the start continues. See decision 6 of issue #490.

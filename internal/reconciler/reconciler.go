@@ -1365,7 +1365,7 @@ func (r *Reconciler) Loop(ctx context.Context) error {
 // the reconciler drives the tailnets that the configuration file declares.
 func (r *Reconciler) reapStaleRules() {
 	// FR-nft-68: the rewrite of the whole table replaces the reaper, and the compiler names
-	// only the devices of the live namespaces.
+	// only the devices of the declared tailnets.
 	if r.reaper == nil || r.FirewallBackend() == config.BackendNftables {
 		return
 	}
