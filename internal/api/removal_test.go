@@ -233,8 +233,14 @@ func TestTailnetAddKeepsTheConfigurationUnchangedWhenTheSecretsWriteFails(t *tes
 	defer cleanup()
 
 	status, payload := callAccess(t, client, http.MethodPost, "/api/tailnet/add", `{"id":"alpha","auth_key":"`+authKey+`"}`)
-	if status < 400 {
-		t.Errorf("the add returns %d when the secrets write fails, want an error status", status)
+	var resp struct {
+		OK bool `json:"ok"`
+	}
+	if err := json.Unmarshal(payload, &resp); err != nil {
+		t.Fatalf("parse the response %s (status %d): %v", payload, status, err)
+	}
+	if resp.OK {
+		t.Errorf("the add reports ok when the secrets write fails: %s", payload)
 	}
 	if strings.Contains(string(payload), authKey) {
 		t.Errorf("the error response holds the auth key: %s", payload)
