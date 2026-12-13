@@ -1,11 +1,11 @@
 {
   "pluginVersion": "0.21.0",
   "concurrency": 2,
-  "batchSize": 4,
+  "batchSize": 6,
   "runLength": {
     "mode": "issues",
-    "value": 6,
-    "note": "Session of 2026-12-13: #490 to #495 from the networking research spike."
+    "value": 10,
+    "note": "Session of 2026-12-13: #490 to #495, plus #504, #505, #508, #509 from findings of #495, all in batch #498."
   },
   "prGranularity": "batch",
   "prAuthority": "autonomous",
@@ -55,5 +55,6 @@
     "interface": "cli"
   },
   "prAuthorityNote": "Session of 2026-12-13: the operator chose autonomous. The PM merges batch PRs into dev. Promotion to main stays with the operator.",
-  "version": 1
+  "version": 1,
+  "notes": "Operator, 2026-12-13: \"I would rather have bigger release batches than not.\" Add related findings to the open batch instead of a new batch."
 }

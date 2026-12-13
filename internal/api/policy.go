@@ -71,7 +71,7 @@ func (s *Server) handlePolicyList(w http.ResponseWriter, r *http.Request) {
 
 // handlePolicyRead serves GET /api/policy/{id}.
 // The response holds the policy document as text, the control server kind, the write
-// availability, and the ETag value of a Tailscale read. See FR-policy-9 to FR-policy-12.
+// availability, and the ETag value of a Tailscale read or of a Headscale 0.30 read. See FR-policy-9 to FR-policy-12.
 // handlePolicyRead returns HTTP 409 and a message that names the credential when the
 // tailnet holds none, which FR-policy-13 requires.
 func (s *Server) handlePolicyRead(w http.ResponseWriter, r *http.Request) {
@@ -87,7 +87,8 @@ func (s *Server) handlePolicyRead(w http.ResponseWriter, r *http.Request) {
 			writePolicyError(w, "the policy read", err)
 			return
 		}
-		writeJSON(w, PolicyResponse{ID: target.id, Kind: target.kind, Document: document, WriteAvailable: true})
+		// The ETag value is empty for Headscale 0.29, which serves /api/v1 alone.
+		writeJSON(w, PolicyResponse{ID: target.id, Kind: target.kind, Document: document.Text, ETag: document.ETag, WriteAvailable: true})
 		return
 	}
 
@@ -152,13 +153,6 @@ func (s *Server) handlePolicyWrite(w http.ResponseWriter, r *http.Request) {
 		writeRefusal(w, "document is required")
 		return
 	}
-	// The Headscale control server holds no ETag value, therefore an etag in the body is
-	// a value that the daemon cannot honour. The route rejects it and corrects it never.
-	if target.kind == KindHeadscale && req.ETag != "" {
-		writeRefusal(w, "etag is a Tailscale value, and the tailnet "+target.id+" uses a Headscale control server")
-		return
-	}
-
 	result, err := s.validate(r.Context(), target, req.Document)
 	s.recordCredentialResult(target.id, err)
 	if err != nil {
@@ -172,12 +166,15 @@ func (s *Server) handlePolicyWrite(w http.ResponseWriter, r *http.Request) {
 
 	response := PolicyResponse{ID: target.id, Kind: target.kind, Document: req.Document, WriteAvailable: true}
 	if target.kind == KindHeadscale {
-		err := s.headscaleClient(target).Write(r.Context(), req.Document)
+		// Headscale 0.30 and later hold an ETag value, as Tailscale does. A Headscale 0.29
+		// control server holds none, and the client then refuses the value and sends no write.
+		written, err := s.headscaleClient(target).Write(r.Context(), req.Document, req.ETag)
 		s.recordCredentialResult(target.id, err)
 		if err != nil {
 			writePolicyError(w, "the policy write", err)
 			return
 		}
+		response.ETag = written.ETag
 	} else {
 		written, err := s.tailscaleClient(target).WritePolicy(r.Context(), req.Document, req.ETag)
 		s.recordCredentialResult(target.id, err)
@@ -847,14 +844,17 @@ func (req PolicyCredentialsRequest) validate(kind, id string) error {
 
 // writePolicyError refuses the request with the status that the failure of the control
 // server maps to.
-// operation names the call. A conflict and the file policy mode both return HTTP 409,
-// because each is a state of the control server that the operator resolves. Every other
-// failure of the control server returns HTTP 502, which
+// operation names the call. A conflict, a missing credential, and the file policy mode
+// each return HTTP 409, because each is a state that the operator resolves. An ETag value
+// for a Headscale control server before 0.30 returns HTTP 400, because that server holds no
+// ETag value. Every other failure of the control server returns HTTP 502, which
 // features/08-upstream-policy.md states for an invalid OAuth client.
 func writePolicyError(w http.ResponseWriter, operation string, err error) {
 	switch {
 	case errors.Is(err, policy.ErrPolicyConflict):
 		writeError(w, http.StatusConflict, "the policy changed since the read: read the policy again and apply the change to the new document")
+	case errors.Is(err, policy.ErrHeadscaleETagUnsupported):
+		writeError(w, http.StatusBadRequest, "etag is not valid for this control server: "+err.Error())
 	case errors.Is(err, policy.ErrNoCredential), errors.Is(err, policy.ErrHeadscaleFileMode):
 		writeError(w, http.StatusConflict, err.Error())
 	default:

@@ -98,7 +98,7 @@ type PolicyListResponse struct {
 // PolicyResponse is the JSON response for GET /api/policy/{id} and for
 // PUT /api/policy/{id}. Document holds the policy as text, because the document is
 // huJSON and the daemon parses it never. ETag carries a value for a Tailscale tailnet
-// alone.
+// and for a Headscale tailnet on 0.30 or later.
 type PolicyResponse struct {
 	ID             string `json:"id"`
 	Kind           string `json:"kind"`
@@ -109,7 +109,7 @@ type PolicyResponse struct {
 
 // PolicyWriteRequest is the request body of PUT /api/policy/{id}.
 // ETag carries the value of the read, which the daemon sends as If-Match to a Tailscale
-// control server. See FR-policy-17.
+// control server or to a Headscale control server on 0.30 or later. See FR-policy-17.
 type PolicyWriteRequest struct {
 	Document string `json:"document"`
 	ETag     string `json:"etag,omitempty"`

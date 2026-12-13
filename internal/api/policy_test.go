@@ -1378,13 +1378,9 @@ func TestPutCredentialsRefusesACredentialOfTheOtherControlServerKind(t *testing.
 
 func TestEveryPolicyRouteRefusesABadRequestBodyBeforeItActs(t *testing.T) {
 	tailscale := newFakeTailscale(t, "{}", `W/"1"`)
-	headscale := newFakeHeadscale(t, "{}")
 	fixture := startPolicyServer(t, tailscale.server.URL,
-		[]config.Tailnet{{ID: "alpha"}, {ID: "beta", ControlURL: headscale.server.URL}},
-		map[string]secrets.Tailnet{
-			"alpha": tailscaleCredential(),
-			"beta":  headscaleCredential(headscale.server.URL),
-		})
+		[]config.Tailnet{{ID: "alpha"}},
+		map[string]secrets.Tailnet{"alpha": tailscaleCredential()})
 
 	cases := []struct {
 		name   string
@@ -1394,7 +1390,6 @@ func TestEveryPolicyRouteRefusesABadRequestBodyBeforeItActs(t *testing.T) {
 	}{
 		{"the write route rejects a body that is not JSON", http.MethodPut, "/api/policy/alpha", "not json"},
 		{"the write route rejects an empty document", http.MethodPut, "/api/policy/alpha", `{"document":""}`},
-		{"the write route rejects an ETag value for a Headscale tailnet", http.MethodPut, "/api/policy/beta", `{"document":"{}","etag":"W/\"1\""}`},
 		{"the validate route rejects a body that is not JSON", http.MethodPost, "/api/policy/alpha/validate", "not json"},
 		{"the validate route rejects an empty document", http.MethodPost, "/api/policy/alpha/validate", `{"document":""}`},
 		{"the credentials route rejects a body that is not JSON", http.MethodPut, "/api/policy/alpha/credentials", "not json"},
@@ -1427,6 +1422,23 @@ func TestEveryPolicyRouteRefusesABadRequestBodyBeforeItActs(t *testing.T) {
 
 	if tailscale.sent("POST /tailnet/-/acl") {
 		t.Error("a refused request reached the write route of the control server")
+	}
+}
+
+func TestTheWriteRouteRefusesAnETagValueForAHeadscaleTailnetBefore030AndSendsNoWrite(t *testing.T) {
+	headscale := newFakeHeadscale(t, "{}")
+	fixture := startPolicyServer(t, "http://127.0.0.1:1",
+		[]config.Tailnet{{ID: "beta", ControlURL: headscale.server.URL}},
+		map[string]secrets.Tailnet{"beta": headscaleCredential(headscale.server.URL)})
+
+	code, payload := callAccess(t, fixture.client, http.MethodPut, "/api/policy/beta", `{"document":"{}","etag":"W/\"1\""}`)
+	if code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d; body %s", code, http.StatusBadRequest, payload)
+	}
+	var got wireError
+	decodePolicy(t, payload, &got)
+	if got.Error == "" {
+		t.Errorf("the body %s holds no error message", payload)
 	}
 	headscale.mu.Lock()
 	written := headscale.writeCalled

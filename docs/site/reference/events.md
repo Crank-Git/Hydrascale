@@ -42,6 +42,7 @@ control server, the namespace, and the addresses.
 | `shutdown_complete` | The daemon stopped every `tailscaled` at shutdown. |
 | `shutdown_timeout` | The shutdown did not stop every `tailscaled` within 30 seconds. |
 | `teardown.failed` | A step of a teardown fails. The daemon continues the remaining steps, and the message holds every failure. |
+| `tailscaled.version_unsafe` | The `tailscaled` of the host is older than 1.104.4, or the daemon cannot read its version. The daemon records it once, before the first namespace `tailscaled` starts, and it starts the namespaces as before. The message states the found version and the minimum. |
 
 ## Local rules
 

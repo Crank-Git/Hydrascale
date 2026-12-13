@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -46,15 +47,34 @@ const headscaleMaxResponse = 1 << 20
 const (
 	headscalePolicyPath = "/api/v1/policy"
 	headscaleCheckPath  = "/api/v1/policy/check"
+
+	// headscaleV0PolicyPath and headscaleV0VersionPath belong to /api/headscale/v0, which
+	// Headscale 0.30 adds. 0.30 deprecates /api/v1 and 0.33 removes it.
+	headscaleV0PolicyPath  = "/api/headscale/v0/policy"
+	headscaleV0VersionPath = "/api/headscale/v0/version"
 )
+
+// ErrHeadscaleETagUnsupported reports that the caller sent an ETag value to a control server
+// that cannot honour it. Headscale 0.29 serves /api/v1 only, and /api/v1 holds no ETag.
+// The client never drops the value silently, because a dropped If-Match turns a checked
+// write into a blind one.
+var ErrHeadscaleETagUnsupported = errors.New("the Headscale control server runs a version before 0.30, and it holds no ETag value for a policy write")
 
 // HeadscaleClient reads, checks, and writes the policy document of one Headscale control
 // server. Headscale exposes its gRPC service over a grpc-gateway REST bridge, so the
 // client uses net/http alone.
+//
+// Headscale 0.30 and later serve /api/headscale/v0, with an ETag, If-Match, and a dry run.
+// Headscale 0.29 serves /api/v1 alone. The client selects the API once per instance. The
+// daemon builds one client per request, so the probe runs once per request.
 type HeadscaleClient struct {
 	address string
 	apiKey  string
 	http    *http.Client
+
+	versionOnce sync.Once
+	useV0       bool
+	versionErr  error
 }
 
 // NewHeadscaleClient returns a client for the control server that address names.
@@ -69,95 +89,227 @@ func NewHeadscaleClient(address, apiKey string) *HeadscaleClient {
 	}
 }
 
-// Read returns the policy document of the control server.
+// v0 reports whether the control server serves /api/headscale/v0.
+// A 0.30 server answers GET /api/headscale/v0/version with status 200 and the header
+// Headscale-Version, which the v0 OpenAPI document marks as required on every answer. A
+// 0.29 server answers 404, and that answer alone selects /api/v1. The probe sends no
+// credential, because the version route is public. Any other status, such as 401, 403, or
+// 500, hides the version, so v0 returns an error and never falls back silently. v0 returns
+// the transport error unchanged when the request does not reach the control server.
+func (c *HeadscaleClient) v0(ctx context.Context) (bool, error) {
+	c.versionOnce.Do(func() {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.address+headscaleV0VersionPath, nil)
+		if err != nil {
+			c.versionErr = fmt.Errorf("failed to build the request for %s: %w", headscaleV0VersionPath, err)
+			return
+		}
+		req.Header.Set("Accept", "application/json")
+		resp, err := c.http.Do(req)
+		if err != nil {
+			c.versionErr = err
+			return
+		}
+		defer resp.Body.Close()
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, headscaleMaxResponse))
+		switch {
+		case resp.StatusCode == http.StatusNotFound:
+			c.useV0 = false
+		case resp.StatusCode == http.StatusOK && resp.Header.Get("Headscale-Version") != "":
+			c.useV0 = true
+		default:
+			c.versionErr = fmt.Errorf("failed to detect the Headscale API version: GET %s answered status %d", headscaleV0VersionPath, resp.StatusCode)
+		}
+	})
+	return c.useV0, c.versionErr
+}
+
+// Read returns the policy document of the control server and its ETag value.
 // Read works in both policy modes. Read returns an empty document and no error when the
-// control server holds no policy document. Read returns ErrHeadscaleNoPolicyRoute when
-// the control server exposes no policy route, and it returns the transport error
-// unchanged when the request does not reach the control server.
-func (c *HeadscaleClient) Read(ctx context.Context) (string, error) {
-	data, err := c.do(ctx, http.MethodGet, headscalePolicyPath, nil)
+// control server holds no policy document. The ETag value is empty for Headscale 0.29.
+// Read returns ErrHeadscaleNoPolicyRoute when the control server exposes no policy route,
+// and it returns the transport error unchanged when the request does not reach the
+// control server.
+func (c *HeadscaleClient) Read(ctx context.Context) (TextDocument, error) {
+	v0, err := c.v0(ctx)
+	if err != nil {
+		return TextDocument{}, err
+	}
+	path := headscalePolicyPath
+	if v0 {
+		path = headscaleV0PolicyPath
+	}
+	data, header, err := c.do(ctx, http.MethodGet, path, nil, "")
 	if errors.Is(err, errHeadscaleNoStoredPolicy) {
-		return "", nil
+		return TextDocument{}, nil
 	}
 	if err != nil {
-		return "", err
+		return TextDocument{}, err
 	}
 	var response struct {
 		Policy string `json:"policy"`
 	}
 	if err := json.Unmarshal(data, &response); err != nil {
-		return "", fmt.Errorf("the answer of the Headscale control server to %s is not valid JSON", headscalePolicyPath)
+		return TextDocument{}, fmt.Errorf("the answer of the Headscale control server to %s is not valid JSON", path)
 	}
-	return response.Policy, nil
+	return TextDocument{Text: response.Policy, ETag: header.Get("ETag")}, nil
 }
 
-// Check sends document to the check route of the control server.
-// Check returns nil when the control server accepts the document. Check returns an error
-// that holds the message of the control server when the control server rejects it. The
-// control server checks a document in both policy modes.
+// Check sends document to the control server and stores nothing.
+// Headscale 0.30 and later check through PUT /api/headscale/v0/policy?dryRun=true, and
+// Headscale 0.29 checks through POST /api/v1/policy/check. Check returns nil when the
+// control server accepts the document. Check returns an error that holds the message of
+// the control server when the control server rejects it. The control server checks a
+// document in both policy modes.
 func (c *HeadscaleClient) Check(ctx context.Context, document string) error {
-	_, err := c.do(ctx, http.MethodPost, headscaleCheckPath, document)
+	v0, err := c.v0(ctx)
+	if err != nil {
+		return err
+	}
+	if v0 {
+		_, _, err = c.do(ctx, http.MethodPut, headscaleV0PolicyPath+"?dryRun=true", document, "")
+		return err
+	}
+	_, _, err = c.do(ctx, http.MethodPost, headscaleCheckPath, document, "")
 	return err
 }
 
 // Write sends document to the policy route of the control server.
+// etag is the ETag value of the read. A non-empty etag becomes the If-Match header, and a
+// mismatch returns an error that wraps ErrPolicyConflict. An empty etag writes without a
+// check. Write returns ErrHeadscaleETagUnsupported, and it sends nothing, when etag is
+// non-empty and the control server runs Headscale 0.29.
 // Write returns ErrHeadscaleFileMode when the control server runs the file policy mode,
 // because a write succeeds only in the database policy mode. Write returns
 // ErrHeadscaleNoPolicyRoute when the control server exposes no policy route.
-func (c *HeadscaleClient) Write(ctx context.Context, document string) error {
-	_, err := c.do(ctx, http.MethodPut, headscalePolicyPath, document)
-	return err
+func (c *HeadscaleClient) Write(ctx context.Context, document, etag string) (TextDocument, error) {
+	v0, err := c.v0(ctx)
+	if err != nil {
+		return TextDocument{}, err
+	}
+	if !v0 {
+		if etag != "" {
+			return TextDocument{}, ErrHeadscaleETagUnsupported
+		}
+		_, _, err = c.do(ctx, http.MethodPut, headscalePolicyPath, document, "")
+		if err != nil {
+			return TextDocument{}, err
+		}
+		return TextDocument{Text: document}, nil
+	}
+	_, header, err := c.do(ctx, http.MethodPut, headscaleV0PolicyPath, document, etag)
+	if err != nil {
+		return TextDocument{}, err
+	}
+	return TextDocument{Text: document, ETag: header.Get("ETag")}, nil
 }
 
-// do sends one request and returns the response body.
-// method and path name the request. document is the policy document of a request that
-// carries a body, and it is nil for a request that carries none. do returns the error of
-// the transport unchanged, so a TLS failure reaches the operator verbatim.
-func (c *HeadscaleClient) do(ctx context.Context, method, path string, document any) ([]byte, error) {
+// do sends one request and returns the response body and the response header.
+// method and path name the request, and path may hold a query. document is the policy
+// document of a request that carries a body, and it is nil for a request that carries
+// none. ifMatch is the value of the If-Match header, and an empty value sends no header.
+// do returns the error of the transport unchanged, so a TLS failure reaches the operator
+// verbatim.
+func (c *HeadscaleClient) do(ctx context.Context, method, path string, document any, ifMatch string) ([]byte, http.Header, error) {
 	var body io.Reader
 	if document != nil {
 		encoded, err := json.Marshal(map[string]any{"policy": document})
 		if err != nil {
-			return nil, fmt.Errorf("failed to encode the policy document for %s: %w", path, err)
+			return nil, nil, fmt.Errorf("failed to encode the policy document for %s: %w", path, err)
 		}
 		body = bytes.NewReader(encoded)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, method, c.address+path, body)
 	if err != nil {
-		return nil, fmt.Errorf("failed to build the request for %s: %w", path, err)
+		return nil, nil, fmt.Errorf("failed to build the request for %s: %w", path, err)
 	}
 	req.Header.Set("Authorization", "Bearer "+c.apiKey)
 	req.Header.Set("Accept", "application/json")
 	if document != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	if ifMatch != "" {
+		req.Header.Set("If-Match", ifMatch)
+	}
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer resp.Body.Close()
 
 	data, err := io.ReadAll(io.LimitReader(resp.Body, headscaleMaxResponse))
 	if err != nil {
-		return nil, fmt.Errorf("failed to read the answer of the Headscale control server to %s: %w", path, err)
+		return nil, nil, fmt.Errorf("failed to read the answer of the Headscale control server to %s: %w", path, err)
 	}
 
 	if resp.StatusCode == http.StatusNotFound {
-		return nil, ErrHeadscaleNoPolicyRoute
+		return nil, nil, ErrHeadscaleNoPolicyRoute
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		if strings.HasPrefix(path, headscaleV0PolicyPath) {
+			return nil, nil, headscaleV0Error(path, data, resp.StatusCode)
+		}
 		message := headscaleMessage(data, resp.StatusCode)
 		if strings.Contains(message, headscaleFileModeMessage) {
-			return nil, ErrHeadscaleFileMode
+			return nil, nil, ErrHeadscaleFileMode
 		}
 		if strings.Contains(message, headscaleNoStoredPolicyMessage) {
-			return nil, errHeadscaleNoStoredPolicy
+			return nil, nil, errHeadscaleNoStoredPolicy
 		}
-		return nil, fmt.Errorf("the Headscale control server answered %s with status %d: %s", path, resp.StatusCode, message)
+		return nil, nil, fmt.Errorf("the Headscale control server answered %s with status %d: %s", path, resp.StatusCode, message)
 	}
-	return data, nil
+	return data, resp.Header, nil
+}
+
+// headscaleV0Error turns an error answer of /api/headscale/v0 into an error.
+// The answer is a problem (RFC 9457) with a stable code. The code precondition_failed
+// wraps ErrPolicyConflict, and the code policy_read_only returns ErrHeadscaleFileMode.
+// The code policy_invalid returns the detail and each problem with its line, and no other
+// field of the answer reaches the operator.
+func headscaleV0Error(path string, data []byte, status int) error {
+	var problem struct {
+		Code    string `json:"code"`
+		Detail  string `json:"detail"`
+		Details struct {
+			PolicyErrors []struct {
+				Message string `json:"message"`
+				Line    *int   `json:"line"`
+			} `json:"policyErrors"`
+			FailedTests []struct {
+				Kind string `json:"kind"`
+				Src  string `json:"src"`
+				Dst  string `json:"dst"`
+				Want string `json:"want"`
+				Got  string `json:"got"`
+			} `json:"failedTests"`
+		} `json:"details"`
+	}
+	if err := json.Unmarshal(data, &problem); err != nil {
+		problem.Detail = http.StatusText(status)
+	}
+	switch {
+	case status == http.StatusPreconditionFailed || problem.Code == "precondition_failed":
+		return fmt.Errorf("%w: %s", ErrPolicyConflict, problem.Detail)
+	case problem.Code == "policy_read_only":
+		return ErrHeadscaleFileMode
+	}
+	var message strings.Builder
+	message.WriteString(problem.Detail)
+	if message.Len() == 0 {
+		message.WriteString(http.StatusText(status))
+	}
+	for _, e := range problem.Details.PolicyErrors {
+		if e.Line != nil {
+			fmt.Fprintf(&message, "; line %d: %s", *e.Line, e.Message)
+		} else {
+			fmt.Fprintf(&message, "; %s", e.Message)
+		}
+	}
+	for _, f := range problem.Details.FailedTests {
+		fmt.Fprintf(&message, "; the %s test from %s to %s wants %s and gets %s", f.Kind, f.Src, f.Dst, f.Want, f.Got)
+	}
+	return fmt.Errorf("the Headscale control server answered %s with status %d: %s", path, status, message.String())
 }
 
 // headscaleMessage returns the message field of an error answer of the REST bridge.

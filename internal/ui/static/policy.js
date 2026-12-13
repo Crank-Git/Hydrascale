@@ -47,8 +47,9 @@ export const PUSH_STATEMENT = {
 /**
  * The status that the daemon returns when the control server reports a conflict.
  *
- * The Tailscale control server returns HTTP 412 when the If-Match value does not match its
- * ETag value, and internal/api/policy.go maps that to HTTP 409. The console reads this
+ * The Tailscale control server and a Headscale 0.30 control server return HTTP 412 when the
+ * If-Match value does not match their ETag value, and internal/api/policy.go maps that to
+ * HTTP 409. The console reads this
  * status, because a message is text for a person and the status is the value that the
  * daemon owns. See FR-policy-18.
  */
