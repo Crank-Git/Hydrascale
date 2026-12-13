@@ -215,9 +215,21 @@ To keep the host running, set the policy by hand:
 sudo iptables -P FORWARD ACCEPT
 ```
 
-The jump rule of the daemon stays below `DOCKER-USER` while that chain exists. The daemon
-records `access.jump_displaced` once for that position. The chain `DOCKER-USER` of the
-iptables backend can remain empty after the switch, and an empty chain ends no path.
+The switch to the nftables backend leaves the jump rule `-A FORWARD -j DOCKER-USER` in
+`FORWARD`, and Docker does not remove it when it restarts. If that jump rule sits above the
+jump rule of the daemon, the daemon records `access.jump_displaced`. The event is true,
+because a rule does sit above the jump rule. An empty chain `DOCKER-USER` ends no path.
+To remove the event, delete the leftover jump rule and the empty chain:
+
+```bash
+sudo iptables -S DOCKER-USER
+sudo iptables -D FORWARD -j DOCKER-USER
+sudo iptables -X DOCKER-USER
+```
+
+If the first command prints a rule besides `-N DOCKER-USER`, keep the chain and read the
+rule first. A restart of the host also removes the leftover rules. After the removal, the
+jump rule of the daemon is at position 1 and the daemon records no further event.
 
 ## The infra subnet collides with a route
 
