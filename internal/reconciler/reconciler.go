@@ -140,6 +140,12 @@ type Reconciler struct {
 	// a host that keeps its chain adds no event on the next tick.
 	jumpPositions map[string]int
 
+	// foreignDrops holds the description of the foreign drops that the last read of the
+	// ruleset found, and foreignReadError holds the last error of that read. The reconciler
+	// records access.foreign_drop for a change of the description only.
+	foreignDrops     string
+	foreignReadError string
+
 	// dnsRefreshPending holds true for a tailnet that waits for the DNS refresh, and
 	// dnsRefreshReported holds true for a tailnet whose wait the reconciler recorded once.
 	// The restart path plans the refresh, and the refresh runs only against a tailscaled in
@@ -1044,6 +1050,8 @@ func (r *Reconciler) Reconcile() error {
 	r.checkDNSProtection(desired)
 
 	r.checkNamespaceForwarding(desired)
+
+	r.reportForeignDrops()
 
 	r.reportNotAuthenticated(actual, forwardingErr)
 

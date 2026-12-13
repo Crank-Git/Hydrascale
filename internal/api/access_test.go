@@ -450,7 +450,7 @@ func TestTheStatusResponseCarriesThePositionOfTheJumpRule(t *testing.T) {
 
 	var got struct {
 		Access *struct {
-			JumpPosition int `json:"jump_position"`
+			JumpPosition *int `json:"jump_position"`
 		} `json:"access"`
 	}
 	if err := json.Unmarshal(payload, &got); err != nil {
@@ -459,8 +459,21 @@ func TestTheStatusResponseCarriesThePositionOfTheJumpRule(t *testing.T) {
 	if got.Access == nil {
 		t.Fatalf("the status body %s holds no access field", payload)
 	}
-	if got.Access.JumpPosition != 4 {
-		t.Errorf("access.jump_position = %d, want 4", got.Access.JumpPosition)
+	if got.Access.JumpPosition == nil || *got.Access.JumpPosition != 4 {
+		t.Errorf("access.jump_position = %v, want 4", got.Access.JumpPosition)
+	}
+}
+
+func TestTheStatusResponseReportsANullJumpPositionOnTheNftablesBackend(t *testing.T) {
+	cfgPath := writeAccessConfig(t, &access.RuleSet{Mode: access.ModeEnforce}, "alpha")
+	r := reconciler.New(cfgPath, newMockNS(), newMockDaemon(), &mockRouting{}, time.Second, nil, "10.200.0.0/16",
+		reconciler.WithFirewallBackend(config.BackendNftables))
+	_, client, cleanup := startTestServer(t, r)
+	defer cleanup()
+
+	_, payload := callAccess(t, client, http.MethodGet, "/api/status", "")
+	if !bytes.Contains(payload, []byte(`"jump_position":null`)) {
+		t.Errorf("the status body %s does not hold \"jump_position\":null", payload)
 	}
 }
 

@@ -251,9 +251,12 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	// absent rather than reporting a mode that the daemon does not apply.
 	if cfg, err := config.LoadConfig(s.reconciler.ConfigPath()); err == nil {
 		status := AccessStatus{
-			Mode:         cfg.AccessMode(),
-			Backend:      s.reconciler.FirewallBackend(),
-			JumpPosition: s.reconciler.AccessJumpPosition(access.ParentForward),
+			Mode:    cfg.AccessMode(),
+			Backend: s.reconciler.FirewallBackend(),
+		}
+		if status.Backend != config.BackendNftables {
+			position := s.reconciler.AccessJumpPosition(access.ParentForward)
+			status.JumpPosition = &position
 		}
 		if cfg.Access != nil {
 			status.Rules = len(cfg.Access.Rules)

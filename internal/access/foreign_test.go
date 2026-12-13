@@ -1,0 +1,69 @@
+package access
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"hydrascale/internal/nftables"
+)
+
+func decodeFixture(t *testing.T, name string) nftables.Ruleset {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/" + name)
+	if err != nil {
+		t.Fatalf("read the fixture: %v", err)
+	}
+	rs, err := nftables.Decode(raw)
+	if err != nil {
+		t.Fatalf("decode the fixture: %v", err)
+	}
+	return rs
+}
+
+func TestFindForeignDropsFindsAnIptablesNftTableWithPolicyDrop(t *testing.T) {
+	got := FindForeignDrops(decodeFixture(t, "ruleset_docker_nft.json"))
+	if len(got) != 1 {
+		t.Fatalf("found %d foreign drops, want 1: %v", len(got), got)
+	}
+	want := ForeignDrop{Family: "ip", Table: "filter", Chain: "FORWARD", Hook: "forward", Priority: 0, Policy: "drop"}
+	if got[0] != want {
+		t.Errorf("foreign drop = %+v, want %+v", got[0], want)
+	}
+}
+
+func TestFindForeignDropsIgnoresADropRuleUnderPolicyAccept(t *testing.T) {
+	for _, d := range FindForeignDrops(decodeFixture(t, "ruleset_docker_nft.json")) {
+		if d.Table == "docker-bridges" {
+			t.Errorf("reported %+v, but its policy is accept", d)
+		}
+	}
+}
+
+func TestFindForeignDropsIgnoresTheTableOfTheDaemon(t *testing.T) {
+	for _, d := range FindForeignDrops(decodeFixture(t, "ruleset_docker_nft.json")) {
+		if d.Family == "inet" && d.Table == "hydrascale" {
+			t.Errorf("reported the table of the daemon: %+v", d)
+		}
+	}
+}
+
+func TestFindForeignDropsFindsABaseChainOnTheInputHook(t *testing.T) {
+	rs := nftables.Ruleset{Chains: []nftables.Chain{
+		{Family: "inet", Table: "firewalld", Name: "filter_INPUT", Type: "filter", Hook: "input", Priority: 10, Policy: "drop"},
+		{Family: "inet", Table: "firewalld", Name: "prerouting", Type: "filter", Hook: "prerouting", Policy: "drop"},
+	}}
+	got := FindForeignDrops(rs)
+	if len(got) != 1 || got[0].Hook != "input" || got[0].Priority != 10 {
+		t.Errorf("found %+v, want the one input chain at priority 10", got)
+	}
+}
+
+func TestDescribeForeignDropsNamesFamilyTableChainHookPriorityAndPolicy(t *testing.T) {
+	got := DescribeForeignDrops([]ForeignDrop{{Family: "ip", Table: "filter", Chain: "FORWARD", Hook: "forward", Priority: 0, Policy: "drop"}})
+	for _, part := range []string{"ip", "filter", "FORWARD", "forward", "priority 0", "policy drop"} {
+		if !strings.Contains(got, part) {
+			t.Errorf("description %q lacks %q", got, part)
+		}
+	}
+}
