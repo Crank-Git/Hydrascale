@@ -162,7 +162,7 @@ body.rv-open .layout { padding-right:21rem; }
 </ul></aside>
 <main>
 <h1>Feature: The native nftables backend — the daemon writes its firewall rules with nft</h1>
-<p class="meta">Epic 18: The native nftables backend &nbsp; <span class="badge">planned</span></p>
+<p class="meta">Epic 18: The native nftables backend &nbsp; <span class="badge">built</span></p>
 <h3 id="nftables-backend-purpose">Purpose</h3>
 <p>This is a delta feature. It adds a second firewall backend under the rules that <code>features/05-reachability-model.md</code>, <code>features/17-published-ports.md</code>, and <code>features/00-foundation.md</code> describe. It changes no rule of the <code>iptables</code> backend.</p>
 <p>The daemon writes every firewall rule through <code>iptables</code> and <code>ip6tables</code>. On a current distribution these commands are the compatibility layer <code>iptables-nft</code>. The layer translates each rule into nftables objects, and the operator must keep its userspace tools installed. Issue #490 asked for a native backend. The operator accepted the design in the comment of 2026-12-13 on that issue, and chose <code>nft -f</code> over the Go library <code>github.com/google/nftables</code>.</p>
@@ -958,7 +958,153 @@ table ip6 mangle</code></pre>
 </table></div>
 <p>Cell 3 and cell 4 also read <code>nft list ruleset</code> and record the table <code>inet hydrascale</code>. A change of the Docker backend needs a restart of Docker and, as the troubleshooting page states, a restart of the host when the <code>FORWARD</code> policy stays <code>DROP</code>.</p>
 <h4 id="nftables-backend-the-matrix-results">The matrix results</h4>
-<p>The results of the four cells are recorded at the batch gate of epic #490. The record holds the <code>docker info</code> output and the <code>nft list ruleset</code> output of each cell.</p>
+<p>The batch gate of epic #490 ran the matrix on <code>mars</code> on 2026-12-13. The build is commit <code>bcf9c15</code> of <code>epic/490-nftables</code>. The host runs Docker 29.10.2, <code>nft</code> 1.0.9, and Tailscale 1.106.5. The host started on Hydrascale 1.8.2, Docker <code>iptables</code>, <code>NetfilterMode</code> 2, and <code>-P FORWARD DROP</code>. After the gate, the host runs the same state again.</p>
+<p>For check 3, the test copy of <code>/etc/hydrascale/config.yaml</code> added two entries. The tailnet <code>havoc</code> got <code>publish: ["tcp/22"]</code>, and the rule <code>from: havoc, to: host</code> got <code>ports: ["tcp/22"]</code>. The gate restored the original file from the backup after the last cell.</p>
+<p>Each check uses these commands:</p>
+<div class="table-wrap"><table>
+<tr><th>Check</th><th>Command</th><th>Pass condition</th></tr>
+<tr><td>1</td><td><code>ping -c 2 -W 3 100.83.43.65</code> on the host, and <code>hydrascale tailscale havoc -- ping -c 2 100.83.43.65</code> and <code>hydrascale tailscale jbones -- ping -c 2 100.72.254.115</code></td><td>2 received, and a <code>pong</code> from each namespace</td></tr>
+<tr><td>2</td><td><code>ping -c 2 100.121.171.43</code> on the peer <code>brain</code> (<code>100.121.171.43</code> is <code>ns-havoc</code>)</td><td>2 received</td></tr>
+<tr><td>3</td><td>A TCP connection from <code>brain</code> to <code>100.121.171.43:22</code></td><td>The banner <code>SSH-2.0-OpenSSH_9.6p</code></td></tr>
+<tr><td>4</td><td><code>dig @127.0.0.53 -p 5354 brain.taildf854a.ts.net</code>, <code>dig @10.200.0.86 brain.taildf854a.ts.net</code> (the DNAT of <code>ns-havoc</code>), <code>dig @10.200.0.166 mars-3.tailfe323c.ts.net</code> (the DNAT of <code>ns-jbones</code>)</td><td><code>100.83.43.65</code>, <code>100.83.43.65</code>, <code>100.94.158.62</code></td></tr>
+<tr><td>5</td><td><code>ip netns exec ns-havoc ping -c1 -W2 10.200.0.166</code>, and the reverse to <code>10.200.0.86</code></td><td>No reply in each direction</td></tr>
+<tr><td>6</td><td><code>docker run --rm alpine:3.21 wget -q -T5 -O /dev/null http://example.com</code>, and <code>curl http://192.168.1.221:18090</code> from the LAN to a container with <code>-p 18090:8080</code></td><td><code>container-ok</code>, and the body <code>ok</code></td></tr>
+</table></div>
+<p>The address <code>100.72.254.115</code> is the address of the host <code>tailscaled</code> in the tailnet of <code>jbones</code>. A ping from the host to that address therefore stays on the host. The <code>pong</code> through <code>ns-jbones</code> is the evidence of check 1 for <code>jbones</code>.</p>
+<p>Check 6 also ran <code>ip netns exec ns-&lt;id&gt; curl -4 https://example.com</code> for each namespace. Without <code>-4</code>, <code>curl</code> in a namespace stops at <code>Resolving timed out</code>. The IPv4 path and <code>getent ahostsv4</code> work in the same namespace, so the firewall is not the cause.</p>
+<h5 id="nftables-backend-cell-1-iptables-and-docker-iptables">Cell 1: <code>iptables</code> and Docker <code>iptables</code></h5>
+<p><code>docker info</code>: <code> Firewall Backend: iptables</code>.</p>
+<div class="table-wrap"><table>
+<tr><th>Check</th><th>Result</th><th>Evidence</th></tr>
+<tr><td>1</td><td>pass</td><td><code>2 packets transmitted, 2 received</code>; <code>pong from brain (100.83.43.65) via DERP(mia) in 27ms</code>; <code>pong from mars (100.72.254.115) via DERP(mia) in 24ms</code></td></tr>
+<tr><td>2</td><td>pass</td><td><code>2 packets transmitted, 2 received, 0% packet loss</code></td></tr>
+<tr><td>3</td><td>pass</td><td><code>SSH-2.0-OpenSSH_9.6p rc=0</code></td></tr>
+<tr><td>4</td><td>pass</td><td><code>100.83.43.65</code>, <code>100.83.43.65</code>, <code>100.94.158.62</code></td></tr>
+<tr><td>5</td><td>pass</td><td><code>no reply (pass)</code> in each direction</td></tr>
+<tr><td>6</td><td>pass</td><td><code>container-ok</code>; <code>ok</code>; namespace <code>curl -4</code>: <code>200</code></td></tr>
+</table></div>
+<p><code>nft list tables</code> holds no table <code>inet hydrascale</code>:</p>
+<pre class="code"><code>table ip filter
+table ip nat
+table ip6 filter
+table ip6 nat
+table ip raw
+table ip mangle
+table ip6 mangle</code></pre>
+<p><code>sudo iptables -S | grep -c HYDRASCALE</code>: <code>21</code>.</p>
+<h5 id="nftables-backend-cell-2-iptables-and-docker-nftables">Cell 2: <code>iptables</code> and Docker <code>nftables</code></h5>
+<p><code>docker info</code>: <code> Firewall Backend: nftables</code>.</p>
+<div class="table-wrap"><table>
+<tr><th>Check</th><th>Result</th><th>Evidence</th></tr>
+<tr><td>1</td><td>pass</td><td><code>2 packets transmitted, 2 received</code>; <code>pong from brain (100.83.43.65) via DERP(mia) in 29ms</code>; <code>pong from mars (100.72.254.115) via 10.200.0.165:41641 in 1ms</code></td></tr>
+<tr><td>2</td><td>pass</td><td><code>2 packets transmitted, 2 received, 0% packet loss</code></td></tr>
+<tr><td>3</td><td>pass</td><td><code>SSH-2.0-OpenSSH_9.6p rc=0</code></td></tr>
+<tr><td>4</td><td>pass</td><td><code>100.83.43.65</code>, <code>100.83.43.65</code>, <code>100.94.158.62</code></td></tr>
+<tr><td>5</td><td>pass</td><td><code>no reply (pass)</code> in each direction, before and after the policy change below</td></tr>
+<tr><td>6</td><td>fail, then pass</td><td>With <code>-P FORWARD DROP</code>: <code>wget: bad address 'example.com'</code> and <code>curl: (28) Connection timed out</code>. After <code>iptables -P FORWARD ACCEPT</code>: <code>container-ok</code> and <code>ok</code>.</td></tr>
+</table></div>
+<p>The failure of check 6 is the stale <code>FORWARD</code> policy that the troubleshooting page states. Docker on <code>nftables</code> writes no <code>iptables</code> accept, so the policy <code>DROP</code> of <code>ip filter</code> drops the container traffic. The daemon does not cause it. The namespace traffic passed, because <code>HYDRASCALE-FWD</code> accepts it before the policy.</p>
+<p><code>nft list tables</code>: the seven tables of cell 1, then <code>table ip docker-bridges</code> and <code>table ip6 docker-bridges</code>. The host holds no table <code>inet hydrascale</code>. <code>sudo iptables -S | grep -c HYDRASCALE</code>: <code>21</code>.</p>
+<h5 id="nftables-backend-cell-3-nftables-and-docker-iptables">Cell 3: <code>nftables</code> and Docker <code>iptables</code></h5>
+<p><code>docker info</code>: <code> Firewall Backend: iptables</code>, with <code>-P FORWARD DROP</code>. The daemon refuses to start, as FR-nft-71 states. This is the pass condition of the cell, so checks 1 to 6 did not run. The journal holds:</p>
+<pre class="code"><code>Error: firewall_backend nftables: another program drops forwarded traffic that no rule accepts, and an accept in the table inet hydrascale cannot stop it: ip filter FORWARD (hook forward, priority 0, policy drop); to start the daemon, set the Docker key firewall-backend to nftables (or change the policy of the other program), or set firewall_backend: iptables in Hydrascale</code></pre>
+<p>The same message came with <code>NetfilterMode</code> 2 and with <code>NetfilterMode</code> 1, so the foreign drop check runs before the <code>ts-input</code> check. With <code>-P FORWARD ACCEPT</code> and <code>NetfilterMode</code> 2, the daemon refuses with the message of FR-nft-73:</p>
+<pre class="code"><code>Error: firewall_backend nftables: the host tailscaled drops the replies that a namespace sends to the host, and an accept in the table inet hydrascale cannot stop it: ip filter INPUT jumps to ts-input; ip6 filter INPUT jumps to ts-input; to start the daemon, run tailscale set --netfilter-mode=nodivert on the host tailscaled, or set firewall_backend: iptables in Hydrascale</code></pre>
+<p>The refusal wrote no rule: <code>nft list tables</code> holds no table <code>inet hydrascale</code>, and <code>sudo iptables -S | grep -c HYDRASCALE</code> is <code>0</code>.</p>
+<h5 id="nftables-backend-cell-4-nftables-and-docker-nftables">Cell 4: <code>nftables</code> and Docker <code>nftables</code></h5>
+<p>Before the operator steps, with Docker <code>nftables</code>, <code>-P FORWARD ACCEPT</code>, and <code>NetfilterMode</code> 2, the daemon refused with the <code>ts-input</code> message of cell 3. After <code>sudo tailscale set --netfilter-mode=nodivert</code> (<code>NetfilterMode</code> 1), the daemon started.</p>
+<p><code>docker info</code>: <code> Firewall Backend: nftables</code>. <code>GET /api/status</code>: <code>backend= nftables jump_position= None</code>.</p>
+<div class="table-wrap"><table>
+<tr><th>Check</th><th>Result</th><th>Evidence</th></tr>
+<tr><td>1</td><td>pass</td><td><code>2 packets transmitted, 2 received</code>; <code>pong from brain (100.83.43.65) via DERP(mia) in 30ms</code>; <code>pong from mars (100.72.254.115) via DERP(mia) in 28ms</code></td></tr>
+<tr><td>2</td><td>pass</td><td><code>2 packets transmitted, 2 received, 0% packet loss</code></td></tr>
+<tr><td>3</td><td>pass</td><td><code>SSH-2.0-OpenSSH_9.6p rc=0</code></td></tr>
+<tr><td>4</td><td>pass</td><td><code>100.83.43.65</code>, <code>100.83.43.65</code>, <code>100.94.158.62</code></td></tr>
+<tr><td>5</td><td>pass</td><td><code>no reply (pass)</code> in each direction</td></tr>
+<tr><td>6</td><td>pass</td><td><code>container-ok</code>; <code>ok</code>; namespace <code>curl -4</code>: <code>200</code></td></tr>
+</table></div>
+<p><code>nft list tables</code>: the seven tables of cell 1, <code>table ip docker-bridges</code>, <code>table ip6 docker-bridges</code>, and <code>table inet hydrascale</code>. <code>sudo iptables -S | grep -c HYDRASCALE</code>: <code>0</code>. The namespace <code>ns-havoc</code> holds <code>table inet hydrascale</code> and the six tables of <code>tailscaled</code>.</p>
+<p>The host table:</p>
+<pre class="code"><code>table inet hydrascale {
+	chain forward {
+		type filter hook forward priority filter - 10; policy accept;
+		counter packets 926 bytes 229762 comment "hydrascale:9c5fb1ed98ec51bd"
+		iifname != "vh*" oifname != "vh*" return
+		ct state established,related accept
+		oifname "vh5cde1b791fe1" udp dport 41663 ct status dnat accept
+		oifname "vh02a1edb1c461" udp dport 41683 ct status dnat accept
+		iifname "vh02a1edb1c461" oifname != "vh*" ip daddr != { 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } accept
+		iifname "vh5cde1b791fe1" oifname != "vh*" ip daddr != { 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } accept
+		iifname "vh*" drop
+		oifname "vh*" drop
+	}
+
+	chain input {
+		type filter hook input priority filter - 10; policy accept;
+		counter packets 333 bytes 41041 comment "hydrascale:9c5fb1ed98ec51bd"
+		ct state established,related accept
+		iifname "vh5cde1b791fe1" ip daddr 127.0.0.53 udp dport 5354 accept
+		iifname "vh5cde1b791fe1" ip daddr 127.0.0.53 tcp dport 5354 accept
+		iifname "vh02a1edb1c461" ip daddr 127.0.0.53 udp dport 5354 accept
+		iifname "vh02a1edb1c461" ip daddr 127.0.0.53 tcp dport 5354 accept
+		iifname "vh5cde1b791fe1" icmpv6 type nd-neighbor-solicit accept
+		iifname "vh5cde1b791fe1" icmpv6 type nd-neighbor-advert accept
+		iifname "vh02a1edb1c461" icmpv6 type nd-neighbor-solicit accept
+		iifname "vh02a1edb1c461" icmpv6 type nd-neighbor-advert accept
+		iifname "vh5cde1b791fe1" tcp dport 22 accept
+		iifname "vh*" drop
+	}
+
+	chain prerouting {
+		type nat hook prerouting priority dstnat; policy accept;
+		counter packets 237 bytes 22964 comment "hydrascale:9c5fb1ed98ec51bd"
+		iifname != "vh*" fib daddr type local udp dport 41663 dnat ip to 10.200.0.86:41663
+		iifname != "vh*" fib daddr type local udp dport 41683 dnat ip to 10.200.0.166:41683
+	}
+
+	chain postrouting {
+		type nat hook postrouting priority srcnat; policy accept;
+		counter packets 204 bytes 14787 comment "hydrascale:9c5fb1ed98ec51bd"
+		ip saddr 10.200.0.84/30 masquerade
+		ip saddr 10.200.0.164/30 masquerade
+	}
+}</code></pre>
+<p>The table of <code>ns-havoc</code>:</p>
+<pre class="code"><code>table inet hydrascale {
+	chain prerouting {
+		type nat hook prerouting priority dstnat; policy accept;
+		counter packets 5 bytes 414 comment "hydrascale:eb0919c1774a4929"
+		iifname "vn5cde1b791fe1" udp dport 53 dnat ip to 100.100.100.100:53
+		iifname "vn5cde1b791fe1" tcp dport 53 dnat ip to 100.100.100.100:53
+		iifname "tailscale0" tcp dport 22 dnat ip to 10.200.0.85:22
+	}
+
+	chain postrouting {
+		type nat hook postrouting priority srcnat; policy accept;
+		counter packets 89 bytes 6927 comment "hydrascale:eb0919c1774a4929"
+		ip saddr 10.200.0.84/30 oifname "tailscale0" masquerade
+	}
+}</code></pre>
+<h5 id="nftables-backend-the-extra-checks">The extra checks</h5>
+<div class="table-wrap"><table>
+<tr><th>Check</th><th>Result</th><th>Evidence</th></tr>
+<tr><td>R: a restart on <code>iptables</code> (cell 1)</td><td>pass</td><td><code>systemctl restart hydrascale</code>, then 25 s. Each namespace holds its two DNS <code>DNAT</code> rules and its <code>MASQUERADE</code> rule, and <code>ns-havoc</code> holds the <code>tcp/22</code> <code>DNAT</code> rule. The host holds both listen <code>DNAT</code> rules and both <code>MASQUERADE</code> rules. The journal holds <code>[access.path_repaired] havoc: wrote 2 rules</code> and the same for <code>jbones</code>. Checks 1 and 4 pass.</td></tr>
+<tr><td>S: the switch from <code>iptables</code> to <code>nftables</code></td><td>pass</td><td><code>[access.backend_switched] from iptables to nftables, removed 30 rules</code>. After the switch, <code>iptables -S</code> and <code>ip6tables -S</code> hold no <code>HYDRASCALE</code> rule, and the host <code>nat</code> table and <code>ns-havoc</code> hold no rule of the daemon.</td></tr>
+<tr><td>E: the events in cell 4</td><td>pass</td><td>No <code>access.foreign_drop</code>, no <code>access.tailscaled_mode</code>, no <code>access.write_failed</code>, and no <code>access.jump_displaced</code> since the start of cell 4.</td></tr>
+<tr><td>C: the console in cell 4</td><td>pass</td><td>The access view shows <code>BACKEND nftables</code> in the mono typeface. The board, the reachability matrix, and the rule list show no overlap and no cut text.</td></tr>
+</table></div>
+<p>A clean stop of the daemon removes the rules of the live backend. The switch of check S therefore needs rules that remain after a stop. The gate set the key to <code>nftables</code> and sent <code>SIGKILL</code> to the daemon on <code>iptables</code>, so the 21 <code>iptables</code> rules stayed. The next start found them and ran the switch, as the edge case "The daemon stops in the middle of a switch" states.</p>
+<p>Two facts of the host affect the operator:</p>
+<ul>
+<li>A restart of Docker on <code>iptables</code> did not set <code>-P FORWARD DROP</code> again, because
+</li>
+</ul>
+<p><code>net.ipv4.ip_forward</code> was already <code>1</code>. The gate set the policy <code>DROP</code> by hand for cell 3.</p>
+<ul>
+<li>With the backend <code>iptables</code>, each start records <code>access.jump_displaced</code> for <code>FORWARD</code> and
+</li>
+</ul>
+<p><code>INPUT</code>, because the stop removed both jump rules. The daemon writes each jump rule again at position 1.</p>
 <h3 id="nftables-backend-sub-issues">Sub-issues</h3>
 <p>The PM files these after this file merges. Each is sized for one worker. Each carries its requirements, its acceptance criteria, and its test host check. Every test host check uses the matrix above, restricted to the cells that the sub-issue names.</p>
 <h4 id="nftables-backend-sub-issue-a-the-key-the-preflight-check-and-the-status-field">Sub-issue A: The key, the preflight check, and the status field</h4>
