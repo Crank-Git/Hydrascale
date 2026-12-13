@@ -47,6 +47,8 @@ features:
     file: features/17-published-ports.md
   - id: tailscale-services
     file: features/18-tailscale-services.md
+  - id: nftables-backend
+    file: features/19-nftables-backend.md
 ---
 
 # Hydrascale v1.0
@@ -86,7 +88,7 @@ the operator what is allowed.
 | control server | noun | The Tailscale coordination server, or a Headscale instance. | coordinator, control plane, server |
 | peer | noun | A device in a tailnet other than this host. | device, machine, client |
 | reachability | noun | The condition where traffic from one source arrives at one destination. | connectivity, access, routing |
-| local rule | noun | One reachability rule that the daemon enforces on the host with iptables. | ACL, firewall rule, filter |
+| local rule | noun | One reachability rule that the daemon enforces on the host with the firewall backend. | ACL, firewall rule, filter |
 | forward path | noun | The host rules that carry the traffic of one namespace to the internet. | uplink, egress, NAT path |
 | upstream device | noun | A host device that holds an IPv6 default route of the main table. The IPv6 forward path leaves the host through it. | uplink, WAN port, egress device |
 | NAT66 | noun | The IPv6 masquerade rule that gives a namespace the global IPv6 address of the host. | IPv6 NAT, NPTv6, v6 masquerade |
@@ -142,6 +144,13 @@ the operator what is allowed.
 | result region | noun | The policy view's region that states the answer of the last validate or push, with one line per error. | result panel, status area, message box |
 | published port | noun | One port of the host that the peers of one tailnet reach through the Tailscale address of its namespace, which the key `tailnets[].publish` names. | exposed port, port forward, inbound port |
 | Tailscale service | noun | An endpoint that a tailnet advertises through the capability map of the node that collects it. The control server names it `svc:<name>`, and the host names it `<tailnet-id>-<label>`. Distinct from `daemon`, which is the `hydrascale` process. | service (alone), app, endpoint |
+| firewall backend | noun | The set of programs and rules that the daemon uses to write its firewall rules: `iptables` or `nftables`, which the key `firewall_backend` selects. | firewall mode, firewall engine, driver |
+| daemon table | noun | The nftables table `inet hydrascale`, which the daemon owns on the host and in each namespace. | hydrascale table, our table |
+| base chain | noun | An nftables chain that a type, a hook, and a priority register into the packet path. | main chain, hooked chain |
+| foreign table | noun | A firewall table that a program other than the daemon owns, such as `ip docker-bridges`. | external table, third-party table, other table |
+| foreign drop | noun | The condition where a foreign table holds a base chain with the policy `drop` on the hook `forward` or `input`. | blocking table, firewall conflict |
+| backend switch | noun | The change from one firewall backend to the other, which the daemon completes when it starts. | migration, firewall move |
+| preflight check | noun | The check that the daemon runs before it writes a rule: the version of `nft` and a dry run of the daemon table. | self-test, startup probe |
 
 ## Goals
 
@@ -209,6 +218,7 @@ version 1.0.
 | Agent skills refresh | `features/16-agent-skills-refresh.md` | Epic 15 | none |
 | Published ports | `features/17-published-ports.md` | Epic 16 | none |
 | Tailscale services | `features/18-tailscale-services.md` | Epic 17 | none |
+| The native nftables backend | `features/19-nftables-backend.md` | Epic 18 | none |
 
 Epic 0 to Epic 9 build version 1.0. Epic 10 follows the release of version 1.0. Epics 11
 to 13 build version 1.2, the visual policy editor, and they follow Epic 10. (Version 1.1
@@ -217,6 +227,7 @@ already covers the console fixes and the credential-state work between Epic 9 an
 documentation site, the short README, and the agent skills for version 1.5. Epic 16
 follows version 1.6, and it answers issue #459. Epic 17 follows version 1.7. A contributor
 proposed it in pull request #476 on 2026-10-26, and the tracker holds no issue for it.
+Epic 18 follows version 1.8. It answers issue #490, which asks for a native nftables backend.
 
 ## Architecture & stack
 
@@ -751,6 +762,17 @@ route, no name, and one log line. The namespace panel lists each service with it
 its addresses and its ports. The live check of 2026-10-29 met these criteria, except the
 alias record.
 
+### Epic 18: The native nftables backend
+
+Goal: the operator selects a native nftables firewall backend, and the daemon writes its
+rules with `nft` and needs no `iptables` program.
+Covers: `features/19-nftables-backend.md`.
+Depends on: Epic 5 and Epic 16, because the backend compiles the local rules and the
+published ports. It also depends on issue #494, which adds the writer of `net.ipv4.ip_forward`.
+Exit criteria: the test host runs the four cells of the matrix in the feature file, with
+Docker on each of its two firewall backends, and every check passes. The daemon switches
+between the backends in both directions and leaves no rule of the old backend.
+
 ## Milestones
 
 | Milestone | Epics | What is shippable |
@@ -765,6 +787,7 @@ alias record.
 | M8 — Documentation site | 14, 15 | The documentation site serves every topic, the README is short, and the agent skills match version 1.5. |
 | M9 — Published ports | 16 | A peer reaches a published port of the host through the namespace of its tailnet. This follows version 1.6. |
 | M10 — Tailscale services | 17 | The host reaches a Tailscale service of a tailnet by name, and the console lists the services. This follows version 1.7. |
+| M11 — Native nftables | 18 | The daemon writes its rules with `nft` when the operator selects the backend. This follows version 1.8. |
 
 
 M2 is the point at which the release is worth cutting even if nothing else lands. The
@@ -1021,6 +1044,8 @@ advance to `status: built`. |
 | 2026-11-15 | 1 | **Issue #482: the command of `hydrascale exec` resolved no name of a peer.** `ip netns exec` places `/etc/netns/<ns>/resolv.conf` over `/etc/resolv.conf`, and that file holds the host upstreams. The namespace `tailscaled` writes `nameserver 100.100.100.100` into the upper directory of its `/etc` overlay, and only the mount namespace of `__nsdaemon` holds that overlay. On the test host, `hydrascale exec havoc -- getent hosts nt-micro` printed nothing. FR-dns-20 to FR-dns-23 add the helper `__nsexec`, which places the file of `tailscaled` over `/etc/resolv.conf` for the command. FR-dns-19 stays free for pull request #481. |
 | 2026-11-21 | 1 | **Decision: the README uses the voice of the operator.** The operator chose to exempt `README.md` from Simplified Technical English, so that the README reads in the voice of the operator. Every other document keeps the standard. `CLAUDE.md` and `.claude/rules/ste.md` state the exception. The section What Hydrascale does becomes Why Hydrascale (FR-readme-2, FR-readme-4), and it states the reason for the project. FR-readme-10 now permits that reason in the README. The header adds a row of links (FR-readme-3). `scripts/readme_test.go` checks the new section name. |
 | 2026-12-13 | 1 | **Issue #509: the auth key moves from the configuration file to the secrets file.** The operator answered "Move keys to secrets". The secrets file now holds `auth_key` for each tailnet, and the read order is the environment variable, then the secrets file. `POST /api/tailnet/add` writes the key into the secrets file. At start, the daemon moves each `auth_key` of the configuration file into the secrets file, records the event `config.auth_key_moved` with the tailnet identifier and never the key, and keeps the configuration file unchanged when the move fails. |
+| 2026-12-13 | 1 | **Change: a native nftables firewall backend (issue #490, Epic 18).** A contributor asked for native nftables, with the option to make it the default later. The maintainers checked each claim against the primary sources. The operator accepted the design in the comment of 2026-12-13 on issue #490, and chose `nft -f` over `github.com/google/nftables`. The daemon owns the table `inet hydrascale` on the host and in each namespace, writes it in one transaction, reads it with `nft -j list table`, and starts each namespace `tailscaled` with `TS_DEBUG_FIREWALL_MODE=nftables`. `iptables-nft` stays the default. New feature: `features/19-nftables-backend.md`, status planned, a delta on `features/05-reachability-model.md` and `features/17-published-ports.md`. New epic: Epic 18. New milestone: M11. New terms: firewall backend, daemon table, base chain, foreign table, foreign drop, backend switch, preflight check. The row `local rule` now names the firewall backend and not iptables. `CLAUDE.md` states the rules of both backends. The feature file proposes the key name, the priority, the minimum versions, and three event names. The pull request lists them as open questions for the operator. |
+| 2026-12-13 | 1 | **Decision: the operator answered the nine open questions of Epic 18 with "Accept all".** The answers are: the key is `firewall_backend`; the filter chains have the priority `-10`; the minimum versions `nft` 0.9.8 and Linux 5.10 are provisional, and sub-issue A measures the real floor on the test host; a change of the key takes effect at a restart only; a failed preflight check of the `nftables` backend stops the daemon, with no fallback to `iptables`; the event `access.tailscaled_mode` only records and does not stop a namespace; the three new events are `access.foreign_drop`, `access.tailscaled_mode`, and `access.backend_switched`; the daemon reports a foreign table only for the policy `drop`; the console shows the backend as one line in the access view. `features/19-nftables-backend.md` states each answer as a decision. The feature file also states five points that the check against the code found: the port match of a local rule, the IPv6 match of the upstream guard, the replacement of `ReapStaleRules` and `RemoveLegacyForwardRules`, the `return` rule for a packet that touches no namespace device, and the IPv4-only DNS accept. |
 
 ## Issue map
 
@@ -1049,6 +1074,7 @@ fix.
 | Epic 15: Agent skills refresh | #427 | #434 #435 #436 #437 #438 | `features/16-agent-skills-refresh.md` |
 | Epic 16: Published ports | #462 | #463 #464 #465 #466 | `features/17-published-ports.md` |
 | Epic 17: Tailscale services | none | none | `features/18-tailscale-services.md` |
+| Epic 18: The native nftables backend | #490 | planned: sub-issues A to G, not yet filed | `features/19-nftables-backend.md` |
 
 Epics 11 to 13 were filed on 2026-08-23, after the `/spec-update` round that added version
 1.1 was approved.
@@ -1100,6 +1126,7 @@ documentation site and the skills refresh was approved.
 | agent-skills-refresh | FR-refresh-1 to 35 | #434 #435 #436 #437 #438 |
 | published-ports | FR-publish-1 to 21 | #463 #464 #465 #466 |
 | tailscale-services | FR-svc-1 to 26 | none |
+| nftables-backend | FR-nft-1 to 70 | planned: sub-issue A (FR-nft-1 to 10, 65 to 67), B (FR-nft-11 to 33, 68 to 70), C (FR-nft-34 to 42), D (FR-nft-43 to 47), E (FR-nft-48 to 51), F (FR-nft-52 to 59), G (FR-nft-60 to 64) |
 
 `tailscale-services` is the one feature that no issue cites. A contributor proposed Epic 17
 in pull request #476 on 2026-10-26, and the entry arrived with the code on the branch
