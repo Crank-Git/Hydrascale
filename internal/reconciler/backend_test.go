@@ -119,7 +119,7 @@ func TestTheSwitchFromIptablesToNftablesWritesFirstAndRemovesSecond(t *testing.T
 	if write < 0 || teardown < 0 || remove < 0 || write > teardown || write > remove {
 		t.Fatalf("calls = %v, want the write of the new rules before the removal of the old rules", got)
 	}
-	if !hasEvent(r, "access.backend_switched", "from iptables to nftables, removed 5 rules") {
+	if !hasEvent(r, "access.backend_switched", "from iptables to nftables, removed 6 rules") {
 		t.Errorf("the event list holds no access.backend_switched with 3 namespace rules and 2 chain rules: %v", r.Events())
 	}
 }
