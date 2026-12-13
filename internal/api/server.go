@@ -416,16 +416,24 @@ func (s *Server) handleTailnetAdd(w http.ResponseWriter, r *http.Request) {
 	})
 
 	// The key goes to the secrets file first. If that write fails, the configuration file
-	// stays unchanged.
+	// stays unchanged. If the configuration write then fails, the route removes the key.
+	var previousKey string
 	if req.AuthKey != "" {
-		if err := storeAuthKey(cfg.SecretsFile, req.ID, req.AuthKey); err != nil {
+		var err error
+		if previousKey, err = storeAuthKey(cfg.SecretsFile, req.ID, req.AuthKey); err != nil {
 			s.writeReconcileResponse(w, fmt.Errorf("failed to store the auth key: %w", err))
 			return
 		}
 	}
 
 	if err := config.SaveConfig(cfgPath, cfg); err != nil {
-		s.writeReconcileResponse(w, fmt.Errorf("failed to save config: %w", err))
+		err = fmt.Errorf("failed to save config: %w", err)
+		if req.AuthKey != "" {
+			if rbErr := restoreAuthKey(cfg.SecretsFile, req.ID, previousKey); rbErr != nil {
+				err = errors.Join(err, fmt.Errorf("failed to remove the auth key again: %w", rbErr))
+			}
+		}
+		s.writeReconcileResponse(w, err)
 		return
 	}
 
@@ -433,15 +441,34 @@ func (s *Server) handleTailnetAdd(w http.ResponseWriter, r *http.Request) {
 }
 
 // storeAuthKey writes key as the auth key of tailnet id into the secrets file at path.
+// It returns the auth key that the file held before, so that the caller can restore it.
 // The error holds a path and a reason, never the key.
-func storeAuthKey(path, id, key string) error {
+func storeAuthKey(path, id, key string) (previous string, err error) {
+	store, err := secrets.Load(path)
+	if err != nil {
+		return "", err
+	}
+	entry := store.Tailnets[id]
+	previous = entry.AuthKey
+	entry.AuthKey = key
+	store.Tailnets[id] = entry
+	return previous, secrets.Save(path, store)
+}
+
+// restoreAuthKey puts previous back as the auth key of tailnet id. An entry that then
+// holds no value is removed, so a failed add leaves no key in the secrets file.
+func restoreAuthKey(path, id, previous string) error {
 	store, err := secrets.Load(path)
 	if err != nil {
 		return err
 	}
 	entry := store.Tailnets[id]
-	entry.AuthKey = key
-	store.Tailnets[id] = entry
+	entry.AuthKey = previous
+	if entry == (secrets.Tailnet{}) {
+		delete(store.Tailnets, id)
+	} else {
+		store.Tailnets[id] = entry
+	}
 	return secrets.Save(path, store)
 }
 

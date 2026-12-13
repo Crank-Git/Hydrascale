@@ -253,3 +253,72 @@ func TestTailnetAddKeepsTheConfigurationUnchangedWhenTheSecretsWriteFails(t *tes
 		t.Errorf("the configuration file changed after a failed secrets write")
 	}
 }
+
+func TestTailnetAddRemovesTheStoredKeyWhenTheConfigurationSaveFails(t *testing.T) {
+	const authKey = "tskey-auth-kNotARealKey-222222222222"
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a read-only directory")
+	}
+
+	cfgDir := filepath.Join(t.TempDir(), "etc")
+	if err := os.Mkdir(cfgDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(cfgDir, "config.yaml")
+	secretsPath := filepath.Join(t.TempDir(), "secrets.yaml")
+	cfg := config.DefaultConfig()
+	cfg.SecretsFile = secretsPath
+	if err := config.SaveConfig(cfgPath, cfg); err != nil {
+		t.Fatalf("SaveConfig: %v", err)
+	}
+	before, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// SaveConfig writes a temporary file in the directory, so a read-only directory
+	// makes the save fail after the route has stored the key.
+	if err := os.Chmod(cfgDir, 0555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(cfgDir, 0755) })
+
+	_, client, cleanup := startTestServer(t, newTestReconciler(cfgPath))
+	defer cleanup()
+
+	_, payload := callAccess(t, client, http.MethodPost, "/api/tailnet/add", `{"id":"alpha","auth_key":"`+authKey+`"}`)
+	var resp struct {
+		OK      bool   `json:"ok"`
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(payload, &resp); err != nil {
+		t.Fatalf("parse the response %s: %v", payload, err)
+	}
+	if resp.OK || !strings.Contains(resp.Message, "failed to save config") {
+		t.Errorf("the response is %s, want ok false and the save error", payload)
+	}
+	if strings.Contains(string(payload), authKey) {
+		t.Errorf("the error response holds the auth key")
+	}
+
+	store, err := secrets.Load(secretsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, found := store.Tailnets["alpha"]; found {
+		t.Errorf("the secrets file keeps an orphan entry for alpha")
+	}
+	raw, err := os.ReadFile(secretsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), authKey) {
+		t.Errorf("the secrets file still holds the auth key")
+	}
+	after, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) {
+		t.Errorf("the configuration file changed")
+	}
+}
