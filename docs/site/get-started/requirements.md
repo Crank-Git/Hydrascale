@@ -11,9 +11,15 @@ The host needs these things:
   `tailscaled` is older. The daemon records the event `tailscaled.version_unsafe` and
   still starts. See [Events](../reference/events.md).
 - **iproute2.** The daemon runs `ip` to manage a namespace.
-- **iptables and ip6tables.** The daemon writes the NAT rules and the forward rules of
-  both address families. The `iptables` package of each distribution holds both
+- **iptables and ip6tables, for the `iptables` backend.** This is the default backend. The
+  daemon writes the NAT rules and the forward rules of both address families. The `iptables` package of each distribution holds both
   commands.
+- **nft, for the `nftables` backend only.** The key `firewall_backend: nftables` needs the
+  command `nft` version 0.9.4 or later, and Linux 5.15 or later. It needs no `iptables`
+  program. The project measured these minimums on 2026-12-13: `nft` 0.9.3 has no JSON
+  output in the Alpine 3.11 build, and Linux 5.15 is the oldest kernel that the project
+  tested. Versions below the minimums are untested. `hydrascale init` checks `nft` for
+  this backend. See [The firewall backend](../reference/configuration.md#the-firewall-backend).
 - **Kernel support for network namespaces** (`CONFIG_NET_NS`). Every current kernel
   holds it.
 - **Kernel policy routing** (`CONFIG_IP_MULTIPLE_TABLES`, `CONFIG_IPV6_MULTIPLE_TABLES`).

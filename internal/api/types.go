@@ -38,11 +38,14 @@ type StatusResponse struct {
 // applies the local rule set in, the count of rules, and the position of the jump rule.
 // JumpPosition is the position of the jump rule into HYDRASCALE-FWD in the FORWARD chain,
 // as the last tick measured it. It counts from 1. It is 0 before the first tick, and for a
-// FORWARD chain that held no jump rule on the last tick.
+// FORWARD chain that held no jump rule on the last tick. It is null with the backend
+// nftables, because the table of the daemon holds no jump rule.
 type AccessStatus struct {
 	Mode         string `json:"mode"`
 	Rules        int    `json:"rules"`
-	JumpPosition int    `json:"jump_position"`
+	JumpPosition *int   `json:"jump_position"`
+	// Backend is the firewall backend that the daemon read at start: iptables or nftables.
+	Backend string `json:"backend"`
 }
 
 // AccessNode is one endpoint of the local rule model. Kind holds tailnet, host, or

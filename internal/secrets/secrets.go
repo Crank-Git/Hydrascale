@@ -108,6 +108,22 @@ func Save(path string, store *Store) error {
 	return nil
 }
 
+// RemoveTailnet deletes the whole entry of tailnet id from the file that path names, and
+// it reports whether an entry was there. The other entries and the mode 0600 stay.
+// An absent file and an absent entry are not errors, and neither writes the file.
+// The error never holds a credential value.
+func RemoveTailnet(path, id string) (bool, error) {
+	store, err := Load(path)
+	if err != nil {
+		return false, err
+	}
+	if _, ok := store.Tailnets[id]; !ok {
+		return false, nil
+	}
+	delete(store.Tailnets, id)
+	return true, Save(path, store)
+}
+
 // writeTemp writes data to f, applies the mode and the owner, and closes f.
 // writeTemp returns the first error it meets.
 func writeTemp(f *os.File, data []byte) error {

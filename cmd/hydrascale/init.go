@@ -15,6 +15,7 @@ import (
 	"hydrascale/internal/daemon"
 	"hydrascale/internal/execx"
 	"hydrascale/internal/namespaces"
+	"hydrascale/internal/nftables"
 	"hydrascale/internal/tsversion"
 
 	"github.com/spf13/cobra"
@@ -67,7 +68,14 @@ func runInit(force bool) error {
 		}
 	}
 
-	if err := runPreflight(p, nativeTailscaleAcceptDNS(), force); err != nil {
+	backend := config.BackendIptables
+	if existing != nil {
+		backend = existing.EffectiveFirewallBackend()
+	}
+	// A new setup has no tailnet yet, so the check of the hook of ts-input runs only for an
+	// existing file. The start of the daemon runs it again.
+	hostAccess := existing != nil && anyHostAccess(existing)
+	if err := runPreflight(p, nativeTailscaleAcceptDNS(), force, backend, hostAccess); err != nil {
 		return err
 	}
 
@@ -324,16 +332,30 @@ func promptGUIAccess(p *prompter, cfg *config.Config) {
 
 // runPreflight reports environment readiness and offers to fix common problems.
 // acceptDNS states whether the host tailscaled has accept-dns enabled. force turns the
-// accept-dns failure into a warning. runPreflight returns an error when a check fails,
+// accept-dns failure into a warning. backend is the firewall backend, and it selects the
+// program that the check looks up: nft for nftables and iptables for iptables. hostAccess is true when a tailnet has host access. runPreflight returns an error when a check fails,
 // and the caller stops the setup.
-func runPreflight(p *prompter, acceptDNS, force bool) error {
+func runPreflight(p *prompter, acceptDNS, force bool, backend string, hostAccess bool) error {
 	fmt.Println("\nPreflight:")
-	for _, bin := range []string{"tailscale", "tailscaled", "iptables", "ip"} {
+	for _, bin := range preflightPrograms(backend) {
 		if _, err := exec.LookPath(bin); err != nil {
 			fmt.Printf("  ✗ %s not found in PATH\n", bin)
 		} else {
 			fmt.Printf("  ✓ %s found\n", bin)
 		}
+	}
+
+	if backend == config.BackendNftables {
+		if err := nftables.Preflight(context.Background(), execx.OSRunner{}); err != nil {
+			fmt.Printf("  ✗ %v\n", err)
+			return err
+		}
+		fmt.Println("  ✓ nft passes the preflight check of the nftables backend")
+		if err := checkForeignForwardDrops(context.Background(), execx.OSRunner{}, hostAccess); err != nil {
+			fmt.Printf("  ✗ %v\n", err)
+			return err
+		}
+		fmt.Println("  ✓ no other table drops forwarded traffic")
 	}
 
 	if err := checkTailscaledVersion(execx.OSRunner{}); err != nil {

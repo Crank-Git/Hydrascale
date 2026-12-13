@@ -450,7 +450,7 @@ func TestTheStatusResponseCarriesThePositionOfTheJumpRule(t *testing.T) {
 
 	var got struct {
 		Access *struct {
-			JumpPosition int `json:"jump_position"`
+			JumpPosition *int `json:"jump_position"`
 		} `json:"access"`
 	}
 	if err := json.Unmarshal(payload, &got); err != nil {
@@ -459,8 +459,21 @@ func TestTheStatusResponseCarriesThePositionOfTheJumpRule(t *testing.T) {
 	if got.Access == nil {
 		t.Fatalf("the status body %s holds no access field", payload)
 	}
-	if got.Access.JumpPosition != 4 {
-		t.Errorf("access.jump_position = %d, want 4", got.Access.JumpPosition)
+	if got.Access.JumpPosition == nil || *got.Access.JumpPosition != 4 {
+		t.Errorf("access.jump_position = %v, want 4", got.Access.JumpPosition)
+	}
+}
+
+func TestTheStatusResponseReportsANullJumpPositionOnTheNftablesBackend(t *testing.T) {
+	cfgPath := writeAccessConfig(t, &access.RuleSet{Mode: access.ModeEnforce}, "alpha")
+	r := reconciler.New(cfgPath, newMockNS(), newMockDaemon(), &mockRouting{}, time.Second, nil, "10.200.0.0/16",
+		reconciler.WithFirewallBackend(config.BackendNftables))
+	_, client, cleanup := startTestServer(t, r)
+	defer cleanup()
+
+	_, payload := callAccess(t, client, http.MethodGet, "/api/status", "")
+	if !bytes.Contains(payload, []byte(`"jump_position":null`)) {
+		t.Errorf("the status body %s does not hold \"jump_position\":null", payload)
 	}
 }
 
@@ -566,5 +579,37 @@ func TestGetAccessReportsAnEmptyListWhenNoSessionArrivesOnATailnet(t *testing.T)
 	_, payload := callAccess(t, client, http.MethodGet, "/api/access", "")
 	if !bytes.Contains(payload, []byte(`"active_paths":[]`)) {
 		t.Errorf("the body %s holds no empty active_paths list", payload)
+	}
+}
+
+func TestTheStatusResponseCarriesTheFirewallBackend(t *testing.T) {
+	for _, tc := range []struct{ option, want string }{
+		{"", config.BackendIptables},
+		{config.BackendIptables, config.BackendIptables},
+		{config.BackendNftables, config.BackendNftables},
+	} {
+		cfgPath := writeAccessConfig(t, &access.RuleSet{Mode: access.ModeEnforce}, "alpha")
+		r := newTestReconciler(cfgPath)
+		if tc.option != "" {
+			r = reconciler.New(cfgPath, newMockNS(), newMockDaemon(), &mockRouting{}, time.Second, nil, "10.200.0.0/16",
+				reconciler.WithFirewallBackend(tc.option))
+		}
+		_, client, cleanup := startTestServer(t, r)
+		code, payload := callAccess(t, client, http.MethodGet, "/api/status", "")
+		cleanup()
+		if code != http.StatusOK {
+			t.Fatalf("status = %d, want %d; body %s", code, http.StatusOK, payload)
+		}
+		var got struct {
+			Access *struct {
+				Backend string `json:"backend"`
+			} `json:"access"`
+		}
+		if err := json.Unmarshal(payload, &got); err != nil || got.Access == nil {
+			t.Fatalf("decode the body %s: %v", payload, err)
+		}
+		if got.Access.Backend != tc.want {
+			t.Errorf("option %q: access.backend = %q, want %q", tc.option, got.Access.Backend, tc.want)
+		}
 	}
 }

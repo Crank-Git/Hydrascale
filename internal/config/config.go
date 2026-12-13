@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -155,6 +156,45 @@ type Config struct {
 	// Console holds the console listener settings. Every key has a default, so a version
 	// 0.9 file that holds no console key serves the console on the loopback address.
 	Console ConsoleConfig `yaml:"console,omitempty"`
+	// FirewallBackend selects the firewall backend: BackendIptables or BackendNftables. An
+	// absent key means BackendIptables. The daemon reads the key at start only.
+	FirewallBackend string `yaml:"firewall_backend,omitempty"`
+}
+
+// The two values of the key firewall_backend.
+const (
+	BackendIptables = "iptables"
+	BackendNftables = "nftables"
+)
+
+// EffectiveFirewallBackend returns the firewall backend that the daemon uses.
+// It returns BackendIptables when the file holds no firewall_backend key.
+func (c *Config) EffectiveFirewallBackend() string {
+	if c.FirewallBackend == "" {
+		return BackendIptables
+	}
+	return c.FirewallBackend
+}
+
+// InvalidFirewallBackendError marks a firewall_backend value that is neither empty nor one
+// of the two backends. A restart cannot repair it, so the daemon exits with status 78.
+type InvalidFirewallBackendError struct {
+	Value string
+}
+
+func (e *InvalidFirewallBackendError) Error() string {
+	return fmt.Sprintf("invalid firewall_backend %q: use %q or %q", e.Value, BackendIptables, BackendNftables)
+}
+
+// ValidateFirewallBackend returns an *InvalidFirewallBackendError when value is neither
+// empty nor one of the two backends. The message names the key and the value, and it lists
+// the valid values.
+func ValidateFirewallBackend(value string) error {
+	switch value {
+	case "", BackendIptables, BackendNftables:
+		return nil
+	}
+	return &InvalidFirewallBackendError{Value: value}
 }
 
 // AccessMode returns the mode that the daemon applies the local rule set in.
@@ -233,6 +273,10 @@ func LoadConfig(path string) (*Config, error) {
 	// after the rule set itself passes.
 	if err := ValidatePublish(cfg.Tailnets, cfg.TailnetHostAccess, cfg.Access); err != nil {
 		return nil, fmt.Errorf("invalid publish list: %w", err)
+	}
+
+	if err := ValidateFirewallBackend(cfg.FirewallBackend); err != nil {
+		return nil, err
 	}
 
 	// Validate global control_url
@@ -494,14 +538,19 @@ func (c *Config) ResolveTailnetRef(ref string) (string, error) {
 	return "", fmt.Errorf("no tailnet holds the ID or the alias %q", ref)
 }
 
-// ValidateBindAddress checks that addr is empty or a loopback host:port.
+// ValidateBindAddress checks that addr is empty or a loopback host:port with a port from 1
+// to 65535.
 func ValidateBindAddress(addr string) error {
 	if addr == "" {
 		return nil
 	}
-	host, _, err := net.SplitHostPort(addr)
+	host, portText, err := net.SplitHostPort(addr)
 	if err != nil {
 		return fmt.Errorf("invalid bind_address %q: %w", addr, err)
+	}
+	// The port reaches the nftables script, so it must be a plain integer.
+	if port, err := strconv.Atoi(portText); err != nil || port < 1 || port > 65535 {
+		return fmt.Errorf("invalid bind_address %q: the port must be an integer from 1 to 65535", addr)
 	}
 	ip := net.ParseIP(host)
 	if ip == nil || !ip.IsLoopback() {

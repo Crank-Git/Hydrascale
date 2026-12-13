@@ -251,8 +251,12 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	// absent rather than reporting a mode that the daemon does not apply.
 	if cfg, err := config.LoadConfig(s.reconciler.ConfigPath()); err == nil {
 		status := AccessStatus{
-			Mode:         cfg.AccessMode(),
-			JumpPosition: s.reconciler.AccessJumpPosition(access.ParentForward),
+			Mode:    cfg.AccessMode(),
+			Backend: s.reconciler.FirewallBackend(),
+		}
+		if status.Backend != config.BackendNftables {
+			position := s.reconciler.AccessJumpPosition(access.ParentForward)
+			status.JumpPosition = &position
 		}
 		if cfg.Access != nil {
 			status.Rules = len(cfg.Access.Rules)
@@ -532,7 +536,30 @@ func (s *Server) handleTailnetRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.writeReconcileResponse(w, s.reconciler.Reconcile())
+	// The delete of the secrets entry follows the save of the configuration. A failure
+	// never stops the removal of the namespace, and the response reports it.
+	secretsErr := s.removeSecretsEntry(cfg.SecretsFile, req.ID)
+
+	err = s.reconciler.Reconcile()
+	if err == nil && secretsErr != nil {
+		err = secretsErr
+	}
+	s.writeReconcileResponse(w, err)
+}
+
+// removeSecretsEntry deletes the secrets entry of tailnet id and records one event: the
+// removal, or the failure. The event holds the tailnet identifier and no credential.
+func (s *Server) removeSecretsEntry(path, id string) error {
+	removed, err := secrets.RemoveTailnet(path, id)
+	if err != nil {
+		err = fmt.Errorf("failed to remove the secrets entry of tailnet %s: %w", id, err)
+		s.reconciler.RecordEvent(EventSecretsEntryRemoveFailed, id, err.Error())
+		return err
+	}
+	if removed {
+		s.reconciler.RecordEvent(EventSecretsEntryRemoved, id, "the secrets entry of the tailnet is removed")
+	}
+	return nil
 }
 
 func (s *Server) handleTailnetConnect(w http.ResponseWriter, r *http.Request) {
@@ -875,7 +902,7 @@ func (s *Server) handleTailnetRemovalPlan(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	plan, err := namespaces.PlanRemoval(id, s.reconciler.InfraSubnet(), daemon.DefaultStateDir)
+	plan, err := namespaces.PlanRemoval(id, s.reconciler.InfraSubnet(), daemon.DefaultStateDir, s.reconciler.FirewallBackend())
 	if err != nil {
 		writeRefusal(w, err.Error())
 		return

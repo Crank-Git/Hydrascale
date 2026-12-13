@@ -221,6 +221,10 @@ func (m *RealManager) EnsureIPv6Path(nsName string, index int, forceForwarding b
 		}
 	}
 
+	// With the backend nftables, the host table holds NAT66 and the IPv6 listen forward rule.
+	if m.nftables() {
+		return nil, nil
+	}
 	var written []string
 	for _, rule := range natRulesIPv6(index) {
 		wrote, err := m.ensureNATRule("ip6tables", nsName, rule)

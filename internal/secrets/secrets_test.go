@@ -171,3 +171,67 @@ func TestStore_encodes_no_credential_in_JSON(t *testing.T) {
 		}
 	}
 }
+
+func TestRemoveTailnet_deletes_one_entry_and_keeps_the_other_at_mode_0600(t *testing.T) {
+	path := writeFile(t, sampleStore, 0600)
+
+	if removed, err := RemoveTailnet(path, "jbones"); err != nil || !removed {
+		t.Fatalf("RemoveTailnet returns %v, %v, want true and no error", removed, err)
+	}
+
+	store, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if _, ok := store.Tailnets["jbones"]; ok {
+		t.Error("the entry of jbones is still in the file")
+	}
+	if store.Tailnets["corp"].HeadscaleAPIKey != "kAPIKEY" {
+		t.Error("the entry of corp changed")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0600 {
+		t.Errorf("the mode is %04o, want 0600", info.Mode().Perm())
+	}
+}
+
+func TestRemoveTailnet_accepts_an_absent_entry(t *testing.T) {
+	path := writeFile(t, sampleStore, 0600)
+
+	if removed, err := RemoveTailnet(path, "absent"); err != nil || removed {
+		t.Fatalf("RemoveTailnet returns %v, %v, want false and no error", removed, err)
+	}
+	store, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(store.Tailnets) != 2 {
+		t.Errorf("the file holds %d entries, want 2", len(store.Tailnets))
+	}
+}
+
+func TestRemoveTailnet_accepts_an_absent_file_and_creates_none(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "absent.yaml")
+
+	if removed, err := RemoveTailnet(path, "jbones"); err != nil || removed {
+		t.Fatalf("RemoveTailnet returns %v, %v, want false and no error", removed, err)
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Errorf("RemoveTailnet created the file: %v", err)
+	}
+}
+
+func TestRemoveTailnet_returns_an_error_that_holds_no_secret_value(t *testing.T) {
+	path := writeFile(t, "tailnets:\n  jbones:\n    auth_key: \"tskey-NOTREAL\"\n", 0644)
+
+	_, err := RemoveTailnet(path, "jbones")
+	if err == nil {
+		t.Fatal("RemoveTailnet accepts a file that grants group access")
+	}
+	if strings.Contains(err.Error(), "tskey-NOTREAL") {
+		t.Errorf("the error holds the auth key: %v", err)
+	}
+}

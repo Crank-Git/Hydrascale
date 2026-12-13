@@ -91,10 +91,27 @@ call is untestable and it is rejected in review.
 
 ### Firewall
 
-The `nftables` backend and the key `firewall_backend` are planned (#490,
-`docs/specs/features/19-nftables-backend.md`). Today the daemon uses `iptables` only, and
-no code reads `firewall_backend`. When the plan ships, the key selects one of two
-backends. The values are `iptables` and `nftables`, and the default is `iptables`.
+The daemon has two firewall backends (#490, `docs/specs/features/19-nftables-backend.md`).
+The key `firewall_backend` selects one. The values are `iptables` and `nftables`, and the
+default is `iptables`. The loader rejects any other value. The daemon reads the key once at
+start, and a change takes effect at a restart. `GET /api/status` reports the value in
+`access.backend`.
+
+With `nftables`, the daemon runs a preflight check before it writes a rule. The check runs
+`nft --version` and `nft -c -f -`, and a failure stops the start with a message. The daemon
+never falls back to `iptables`.
+
+With `nftables`, `hydrascale serve` and `hydrascale init` refuse to start in two cases. The
+first case: another table holds a base chain on the hook `forward` with the policy `drop`,
+for example `ip filter FORWARD` that Docker keeps. The second case: host access is on for a
+tailnet, and a base chain on the hook `input` of another table jumps to `ts-input`. Each
+message names the chain and two remedies. For the first case, the remedies are: set the
+Docker key `firewall-backend` to `nftables` (or change the policy of the other program),
+or set `firewall_backend: iptables`. For the second case, the remedies are: run
+`tailscale set --netfilter-mode=nodivert` on the host `tailscaled`, or set
+`firewall_backend: iptables`. The message does not name `iptables -P FORWARD ACCEPT`. After
+a switch of Docker to `nftables`, Docker keeps the policy `drop` of `FORWARD`, so the
+operator runs `iptables -P FORWARD ACCEPT` to clear the first refusal.
 
 **The `iptables` backend.** The daemon owns the chains `HYDRASCALE-FWD` and
 `HYDRASCALE-OUT`, and one jump rule into each of `FORWARD` and `INPUT`. It writes no other
@@ -104,7 +121,7 @@ position 1 after the daemon starts. The reconciler therefore reads the position 
 tick, records the event `access.jump_displaced` when the position changes, and writes the
 jump rule again when the parent chain holds none. It moves no rule of the operator.
 
-**The planned `nftables` backend.** The daemon will own the table `inet hydrascale` on the host and in
+**The `nftables` backend.** The daemon owns the table `inet hydrascale` on the host and in
 each namespace, and it changes no other table. It writes the table with `nft -f` in one
 transaction and reads it back with `nft -j list table`. The filter chains have the priority
 `-10`, so they run before the filter chains of Docker and of `iptables-nft`. An `accept` in
@@ -112,8 +129,10 @@ one table does not stop a `drop` in another table, so the local rules drop the t
 they do not allow. The table holds no jump rule, so the daemon records no
 `access.jump_displaced`. It records `access.foreign_drop` when a table of another program
 holds a base chain with the policy `drop` on the hook `forward` or `input`. Each namespace
-`tailscaled` starts with `TS_DEBUG_FIREWALL_MODE=nftables`. The specification is
-`docs/specs/features/19-nftables-backend.md`, which has `status: planned`.
+`tailscaled` starts with `TS_DEBUG_FIREWALL_MODE=nftables`. A table name does not identify the
+mode of `tailscaled`, because Tailscale and `iptables-nft` write the same table names. A rule
+with an `xt` expression comes from `iptables-nft`. The specification is
+`docs/specs/features/19-nftables-backend.md`.
 
 ### Errors
 

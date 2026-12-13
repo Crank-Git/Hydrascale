@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -109,6 +111,11 @@ type Event struct {
 
 // Reconciler drives actual state toward desired state.
 type Reconciler struct {
+	// lookPath finds a program in PATH. A test replaces it.
+	lookPath func(string) (string, error)
+	// firewallBackend holds the value of the key firewall_backend that the daemon read at
+	// start. An empty value means iptables.
+	firewallBackend string
 	// notAuthenticated holds the last tailnet.not_authenticated message of each tailnet.
 	notAuthenticated map[string]string
 	// forwardingFailure holds the error text of the last failed net.ipv4.ip_forward write.
@@ -136,6 +143,12 @@ type Reconciler struct {
 	// the position 0. The reconciler records an event for a change of position only, so
 	// a host that keeps its chain adds no event on the next tick.
 	jumpPositions map[string]int
+
+	// foreignDrops holds the description of the foreign drops that the last read of the
+	// ruleset found, and foreignReadError holds the last error of that read. The reconciler
+	// records access.foreign_drop for a change of the description only.
+	foreignDrops     string
+	foreignReadError string
 
 	// dnsRefreshPending holds true for a tailnet that waits for the DNS refresh, and
 	// dnsRefreshReported holds true for a tailnet whose wait the reconciler recorded once.
@@ -168,6 +181,14 @@ type Reconciler struct {
 	// access writes the compiled local rule set into the chains that the daemon owns.
 	// A test replaces it.
 	access ChainWriter
+
+	// otherWriters returns the chain writers of the backend that the daemon does not run,
+	// and remover removes the rules of one backend that a namespace holds. The backend
+	// switch and Uninstall use both. New sets them for a Reconciler that drives the live host.
+	otherWriters func(backend string) []ChainWriter
+	// backendStatePath is the file that names the backend that wrote the rules last.
+	backendStatePath string
+	remover          NamespaceRuleRemover
 
 	// access6 writes the IPv6 chains, and ipv6 writes the IPv6 path of each namespace.
 	// New sets both for a Reconciler that drives the live host. ipv6State holds the last
@@ -375,7 +396,10 @@ func (r *Reconciler) SetChainWriter(w ChainWriter) {
 }
 
 // New creates a new Reconciler with the given dependencies.
-func New(configPath string, ns namespaces.Manager, dm daemon.Manager, rt routing.Manager, interval time.Duration, ha *hostaccess.Manager, infraSubnet string) *Reconciler {
+//
+// An Option changes one setting. The daemon passes WithFirewallBackend from the key
+// firewall_backend, and a test that passes no Option gets the iptables backend.
+func New(configPath string, ns namespaces.Manager, dm daemon.Manager, rt routing.Manager, interval time.Duration, ha *hostaccess.Manager, infraSubnet string, opts ...Option) *Reconciler {
 	if infraSubnet == "" {
 		infraSubnet = "10.200.0.0/16"
 	}
@@ -397,9 +421,13 @@ func New(configPath string, ns namespaces.Manager, dm daemon.Manager, rt routing
 		dnsRefreshReported: make(map[string]bool),
 		hostAccessRules:    make(map[string]bool),
 		reachability:       make(map[string]reach.Result),
+		lookPath:           exec.LookPath,
 		teardownHostAccess: namespaces.TeardownHostAccess,
 		setupHostAccess:    namespaces.SetupHostAccess,
 		hostFile:           dns.NewHostFileMonitor(dns.DefaultHostResolvConf),
+	}
+	for _, opt := range opts {
+		opt(r)
 	}
 	if reaper, ok := ns.(StaleRuleReaper); ok {
 		r.reaper = reaper
@@ -412,9 +440,22 @@ func New(configPath string, ns namespaces.Manager, dm daemon.Manager, rt routing
 	}
 	// Only a Reconciler that drives the live host writes the chains. A test that passes a
 	// namespace manager double gets no writer, and it sets one with SetChainWriter.
+	if remover, ok := ns.(NamespaceRuleRemover); ok {
+		r.remover = remover
+	}
 	if real, ok := ns.(*namespaces.RealManager); ok {
-		r.access = access.NewWriter()
-		r.access6 = access.NewWriterIPv6()
+		r.otherWriters = realBackendWriters
+		// The manager holds the firewall backend, so the namespace rules follow the key.
+		r.setupHostAccess = real.SetupHostAccess
+		r.teardownHostAccess = real.TeardownHostAccess
+		// The nftables backend writes the IPv4 and the IPv6 rules into one table, so one
+		// writer holds both and access6 stays nil.
+		if r.FirewallBackend() == config.BackendNftables {
+			r.access = access.NewNftWriter()
+		} else {
+			r.access = access.NewWriter()
+			r.access6 = access.NewWriterIPv6()
+		}
 		r.ipv6 = real
 		// Only a Reconciler that drives the live host sends a packet. A test that passes
 		// a namespace manager double gets no prober, and it sets one with SetProber.
@@ -1036,6 +1077,8 @@ func (r *Reconciler) Reconcile() error {
 
 	r.checkNamespaceForwarding(desired)
 
+	r.reportForeignDrops()
+
 	r.reportNotAuthenticated(actual, forwardingErr)
 
 	if len(actions) == 0 {
@@ -1069,6 +1112,9 @@ func (r *Reconciler) applyAccess() (accessInput, bool) {
 	if err != nil {
 		r.emit("access.write_failed", "", err.Error())
 		return accessInput{}, false
+	}
+	if r.FirewallBackend() == config.BackendNftables {
+		return r.applyNftAccess(writer, in)
 	}
 	set, compiled := in.set, in.compiled
 
@@ -1112,6 +1158,13 @@ func (r *Reconciler) AccessDiff() ([]string, error) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), accessTimeout)
 	defer cancel()
+	if r.FirewallBackend() == config.BackendNftables {
+		compiled, err := r.compileNft(in)
+		if err != nil {
+			return nil, err
+		}
+		return writer.Check(ctx, compiled)
+	}
 	diffs, err := writer.Check(ctx, in.compiled)
 	if err != nil {
 		return nil, err
@@ -1137,11 +1190,13 @@ func (r *Reconciler) AccessDiff() ([]string, error) {
 // accessInput holds what one tick reads from the configuration file for the local rule
 // set, and the compiled IPv4 rules.
 type accessInput struct {
-	set      access.RuleSet
-	devices  map[string]string
-	ports    map[string]int
-	ipv6     bool
-	compiled access.Compiled
+	set     access.RuleSet
+	devices map[string]string
+	ports   map[string]int
+	ipv6    bool
+	// dnsAddress is the bind address of the DNS forwarder, in the form host:port.
+	dnsAddress string
+	compiled   access.Compiled
 }
 
 // compileAccess returns the local rule set of the configuration file and its compiled
@@ -1180,7 +1235,7 @@ func (r *Reconciler) compileAccess() (accessInput, error) {
 	if err != nil {
 		return accessInput{}, fmt.Errorf("compile the local rule set: %w", err)
 	}
-	return accessInput{set: set, devices: devices, ports: ports, ipv6: cfg.IPv6, compiled: compiled}, nil
+	return accessInput{set: set, devices: devices, ports: ports, ipv6: cfg.IPv6, dnsAddress: bindAddress, compiled: compiled}, nil
 }
 
 // declaredRules returns the rules whose endpoints the configuration file still declares.
@@ -1275,7 +1330,14 @@ func describeHostFile(state dns.HostFileState) string {
 }
 
 // Loop runs the reconciliation loop until the context is cancelled.
+//
+// Loop first moves the rules to the backend of the key firewall_backend when the host holds
+// the rules of the other backend (FR-nft-53). Loop returns the error of a failed write, so
+// the daemon stops with the message and the old rules stay.
 func (r *Reconciler) Loop(ctx context.Context) error {
+	if err := r.SwitchBackend(); err != nil {
+		return err
+	}
 	r.reapStaleRules()
 
 	// Run once immediately
@@ -1304,7 +1366,9 @@ func (r *Reconciler) Loop(ctx context.Context) error {
 // through a device name that a later namespace can take, and no cycle removes it, because
 // the reconciler drives the tailnets that the configuration file declares.
 func (r *Reconciler) reapStaleRules() {
-	if r.reaper == nil {
+	// FR-nft-68: the rewrite of the whole table replaces the reaper, and the compiler names
+	// only the devices of the declared tailnets.
+	if r.reaper == nil || r.FirewallBackend() == config.BackendNftables {
 		return
 	}
 	count, err := r.reaper.ReapStaleRules()
@@ -1325,6 +1389,13 @@ func (r *Reconciler) reapStaleRules() {
 func (r *Reconciler) removeLegacyRules() {
 	if r.reaper == nil {
 		return
+	}
+	// FR-nft-70: a host with no iptables program holds no version 0.9 rule, and the skipped
+	// step is no error.
+	if r.FirewallBackend() == config.BackendNftables {
+		if _, err := r.lookPath("iptables"); err != nil {
+			return
+		}
 	}
 	count, err := r.reaper.RemoveLegacyForwardRules()
 	if err != nil {
@@ -1412,7 +1483,9 @@ func (r *Reconciler) reportNotAuthenticated(actual map[string]*TailnetState, for
 // namespace again. Risk R7 names this. ensureForwardPath runs on a namespace that already
 // exists, so the repair arrives on the next tick.
 func (r *Reconciler) ensureForwardPath(desired map[string]config.Tailnet, actual map[string]*TailnetState) {
-	if r.path == nil {
+	// With the backend nftables, the host table holds the forward path, and the table write of
+	// the same tick repairs it (FR-nft-40, FR-nft-41).
+	if r.path == nil || r.FirewallBackend() == config.BackendNftables {
 		return
 	}
 	for id := range desired {
@@ -1708,6 +1781,21 @@ func (r *Reconciler) Shutdown() error {
 	if writer != nil {
 		if err := writer.Teardown(ctx); err != nil {
 			errs = append(errs, fmt.Errorf("remove the local rule chains: %w", err))
+		}
+	}
+	// The nftables backend keeps one table in each namespace, and the table goes with the
+	// daemon. The iptables backend removes no namespace rule here: the namespaces stay on the
+	// host, and a removed rule would read as a lost rule at the next start.
+	if r.FirewallBackend() == config.BackendNftables {
+		var nsNames []string
+		for _, state := range actual {
+			if state.NsExists {
+				nsNames = append(nsNames, state.NsName)
+			}
+		}
+		sort.Strings(nsNames)
+		if _, err := r.removeNamespaceRules(config.BackendNftables, nsNames); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	if r.ha != nil {

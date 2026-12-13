@@ -11,7 +11,6 @@ import (
 	"hydrascale/internal/daemon"
 	"hydrascale/internal/namespaces"
 	"hydrascale/internal/reconciler"
-	"hydrascale/internal/routing"
 
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
@@ -142,8 +141,13 @@ func uninstallReconciler() *reconciler.Reconciler {
 			infraSubnet = raw.InfraSubnet
 		}
 	}
-	return reconciler.New(configPath(), namespaces.NewRealManager(), daemon.NewRealManager(),
-		routing.NewRealManager(), 10*time.Second, nil, infraSubnet)
+	// A file that does not load names no backend, so the teardown takes the default.
+	cfg, err := loadConfig()
+	if err != nil {
+		cfg = config.DefaultConfig()
+	}
+	r, _, _ := buildReconciler(cfg, infraSubnet, 10*time.Second, nil)
+	return r
 }
 
 // isServiceActive reports whether a systemd unit is active.

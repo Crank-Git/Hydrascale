@@ -159,6 +159,12 @@ func TestTheSetupSkillStatesTheConfigurationKeys(t *testing.T) {
 	})
 }
 
+func TestTheSetupSkillStatesTheFirewallBackend(t *testing.T) {
+	assertContains(t, setupSkill(t),
+		"`firewall_backend`", "`nftables`", "`access.foreign_drop`", "`access.tailscaled_mode`",
+	)
+}
+
 func TestTheSetupSkillStatesTheUpgradeInASectionOfItsOwn(t *testing.T) {
 	assertContains(t, setupSkill(t),
 		"\n## Upgrade from version 0.9 or 0.10\n",

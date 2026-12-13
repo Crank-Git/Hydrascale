@@ -1,0 +1,10 @@
+{"nftables":[{"metainfo":{"version":"1.0.9","release_name":"Old Doc Yak #3","json_schema_version":1}},
+{"table":{"family":"ip","name":"filter","handle":1}},
+{"chain":{"family":"ip","table":"filter","name":"FORWARD","handle":2,"type":"filter","hook":"forward","prio":0,"policy":"drop"}},
+{"chain":{"family":"ip","table":"filter","name":"INPUT","handle":3,"type":"filter","hook":"input","prio":0,"policy":"accept"}},
+{"chain":{"family":"ip","table":"filter","name":"DOCKER-USER","handle":4}},
+{"table":{"family":"ip","name":"docker-bridges","handle":5}},
+{"chain":{"family":"ip","table":"docker-bridges","name":"filter-FORWARD","handle":6,"type":"filter","hook":"forward","prio":0,"policy":"accept"}},
+{"rule":{"family":"ip","table":"docker-bridges","chain":"filter-FORWARD","handle":7,"expr":[{"drop":null}]}},
+{"table":{"family":"inet","name":"hydrascale","handle":8}},
+{"chain":{"family":"inet","table":"hydrascale","name":"forward","handle":9,"type":"filter","hook":"forward","prio":-10,"policy":"drop"}}]}

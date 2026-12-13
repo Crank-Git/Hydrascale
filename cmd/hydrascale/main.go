@@ -21,6 +21,7 @@ import (
 	"hydrascale/internal/config"
 	"hydrascale/internal/daemon"
 	"hydrascale/internal/dns"
+	"hydrascale/internal/execx"
 	"hydrascale/internal/hostaccess"
 	"hydrascale/internal/namespaces"
 	"hydrascale/internal/reconciler"
@@ -45,7 +46,7 @@ var systemdUnit string
 func main() {
 	if err := rootCommand().Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		os.Exit(exitCode(err))
 	}
 }
 
@@ -104,6 +105,10 @@ func versionCmd() *cobra.Command {
 	}
 }
 
+// backendStatePath is the file in the state directory of the daemon that names the backend
+// that wrote the rules last.
+const backendStatePath = "/var/lib/hydrascale/firewall-backend"
+
 func configPath() string {
 	if cfgFile != "" {
 		return cfgFile
@@ -131,6 +136,24 @@ func migrateAuthKeys(cfgPath string, record func(eventType, tailnetID, message s
 	return nil
 }
 
+// removeSecretsEntry deletes the secrets entry of a removed tailnet. It calls record once,
+// with the tailnet ID and never a credential, and it writes one line to out on success.
+// A failure does not stop the caller from removing the namespace: the caller returns the
+// error after it.
+func removeSecretsEntry(path, id string, record func(eventType, tailnetID, message string), out io.Writer) error {
+	removed, err := secrets.RemoveTailnet(path, id)
+	if err != nil {
+		err = fmt.Errorf("failed to remove the secrets entry of tailnet %s: %w", id, err)
+		record("secrets.entry_remove_failed", id, err.Error())
+		return err
+	}
+	if removed {
+		record("secrets.entry_removed", id, "the secrets entry of the tailnet is removed")
+		fmt.Fprintf(out, "Removed the secrets entry of tailnet %s\n", id)
+	}
+	return nil
+}
+
 func loadConfig() (*config.Config, error) {
 	path := configPath()
 	if _, err := os.Stat(path); os.IsNotExist(err) {
@@ -144,10 +167,23 @@ func newReconciler() *reconciler.Reconciler {
 	if err != nil {
 		log.Fatalf("failed to load config: %v", err)
 	}
+	r, _, _ := buildReconciler(cfg, cfg.InfraSubnet, 10*time.Second, nil)
+	return r
+}
+
+// buildReconciler returns the Reconciler and the two managers that every command builds.
+// It reads the key firewall_backend once and gives the value to the managers and to the
+// Reconciler, so that apply, remove, init and serve write the rules of one backend.
+func buildReconciler(cfg *config.Config, infraSubnet string, interval time.Duration, ha *hostaccess.Manager) (*reconciler.Reconciler, *namespaces.RealManager, *daemon.RealManager) {
+	backend := cfg.EffectiveFirewallBackend()
 	ns := namespaces.NewRealManager()
+	ns.FirewallBackend = backend
 	dm := daemon.NewRealManager()
-	rt := routing.NewRealManager()
-	return reconciler.New(configPath(), ns, dm, rt, 10*time.Second, nil, cfg.InfraSubnet)
+	dm.FirewallBackend = backend
+	r := reconciler.New(configPath(), ns, dm, routing.NewRealManager(), interval, ha, infraSubnet,
+		reconciler.WithFirewallBackend(backend))
+	r.SetBackendStatePath(backendStatePath)
+	return r, ns, dm
 }
 
 // --- Declarative commands ---
@@ -435,7 +471,11 @@ func removeCmd() *cobra.Command {
 
 			fmt.Printf("Removed tailnet %s from config. Reconciling...\n", tailnetID)
 			r := newReconciler()
-			return r.Reconcile()
+			secretsErr := removeSecretsEntry(cfg.SecretsFile, tailnetID, r.RecordEvent, os.Stdout)
+			if err := r.Reconcile(); err != nil {
+				return err
+			}
+			return secretsErr
 		},
 	}
 }
@@ -509,10 +549,21 @@ func serveCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "serve",
 		Short: "Start Hydrascale in daemon mode (continuous reconciliation)",
+		// main prints the error once, so cobra prints none.
+		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// Cobra parsed the arguments already. A runtime failure is not a usage mistake, so
+			// the help text would only bury the reason in the journal.
+			cmd.SilenceUsage = true
 			cfg, err := loadConfig()
 			if err != nil {
-				return fmt.Errorf("failed to load config: %w", err)
+				return configError(err)
+			}
+
+			// The preflight check of the nftables backend runs before any other work, so a
+			// refused start leaves no listener and no namespace behind.
+			if err := checkFirewallBackend(cmd.Context(), cfg, execx.OSRunner{}); err != nil {
+				return err
 			}
 
 			// The daemon starts when the secrets file is absent or unreadable. Upstream
@@ -567,15 +618,10 @@ func serveCmd() *cobra.Command {
 				}
 			}
 
-			r := reconciler.New(
-				configPath(),
-				namespaces.NewRealManager(),
-				daemon.NewRealManager(),
-				routing.NewRealManager(),
-				interval,
-				ha,
-				cfg.InfraSubnet,
-			)
+			// Both managers and the reconciler read the backend once, here. A change of the
+			// key takes effect at the next start.
+			r, _, dmManager := buildReconciler(cfg, cfg.InfraSubnet, interval, ha)
+			dmManager.OnEvent = r.RecordEvent
 
 			// Set up JSON event logging if configured
 			if cfg.EventLog != "" {
@@ -622,6 +668,7 @@ func serveCmd() *cobra.Command {
 			go func() {
 				for range reloadChan {
 					fmt.Println("Config reload triggered by SIGHUP")
+					r.CheckBackendReload()
 					if err := r.Reconcile(); err != nil {
 						fmt.Fprintf(os.Stderr, "SIGHUP reconcile error: %v\n", err)
 					}
