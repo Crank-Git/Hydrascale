@@ -71,6 +71,7 @@ func writeAccessConfig(t *testing.T, body string, tailnets ...string) string {
 	cfgPath := filepath.Join(dir, "config.yaml")
 
 	cfg := config.DefaultConfig()
+	cfg.SecretsFile = filepath.Join(filepath.Dir(cfgPath), "secrets.yaml")
 	for _, id := range tailnets {
 		cfg.Tailnets = append(cfg.Tailnets, config.Tailnet{ID: id})
 	}
@@ -732,5 +733,123 @@ func TestReconcileAcceptsTheListenPortOfEachTailnet(t *testing.T) {
 	want := fmt.Sprintf("-A %s -o %s -p udp --dport %d -m conntrack --ctstate DNAT -j ACCEPT", access.ChainForward, device("alpha"), port)
 	if got := forwardRules(t, w); !slices.Contains(got, want) {
 		t.Errorf("the forward chain holds no rule %q:\n%s", want, strings.Join(got, "\n"))
+	}
+}
+
+// hostForwardingEvents returns the access.host_forwarding events that the Reconciler recorded.
+func hostForwardingEvents(r *Reconciler) []Event {
+	var got []Event
+	for _, e := range r.Events() {
+		if e.Type == "access.host_forwarding" {
+			got = append(got, e)
+		}
+	}
+	return got
+}
+
+func TestTheReconcilerEnablesHostForwardingOnEachTickAndRecordsAChange(t *testing.T) {
+	cfgPath := writeAccessConfig(t, "", "alpha")
+	ns := newMockNS()
+	ns.hostFwdChanged = true
+	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r.SetChainWriter(&fakeChainWriter{})
+
+	if err := r.Reconcile(); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+
+	if ns.hostFwdCalls != 1 {
+		t.Errorf("the Reconciler ensured host forwarding %d times, want 1", ns.hostFwdCalls)
+	}
+	if got := hostForwardingEvents(r); len(got) != 1 {
+		t.Errorf("the Reconciler recorded %d access.host_forwarding events, want 1: %+v", len(got), r.Events())
+	}
+}
+
+func TestTheReconcilerRecordsNoHostForwardingEventWhenTheValueHolds(t *testing.T) {
+	cfgPath := writeAccessConfig(t, "", "alpha")
+	ns := newMockNS()
+	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r.SetChainWriter(&fakeChainWriter{})
+
+	if err := r.Reconcile(); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+
+	if ns.hostFwdCalls != 1 {
+		t.Errorf("the Reconciler ensured host forwarding %d times, want 1", ns.hostFwdCalls)
+	}
+	if got := hostForwardingEvents(r); len(got) != 0 {
+		t.Errorf("the Reconciler recorded %d access.host_forwarding events, want none: %+v", len(got), got)
+	}
+}
+
+func TestTheReconcilerRecordsAWriteFailedEventWhenHostForwardingFails(t *testing.T) {
+	cfgPath := writeAccessConfig(t, "", "alpha")
+	ns := newMockNS()
+	ns.hostFwdErr = errors.New("permission denied")
+	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r.SetChainWriter(&fakeChainWriter{})
+
+	if err := r.Reconcile(); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+
+	var failed int
+	for _, e := range r.Events() {
+		if e.Type == "access.write_failed" && strings.Contains(e.Message, "permission denied") {
+			failed++
+		}
+	}
+	if failed != 1 {
+		t.Errorf("the Reconciler recorded %d access.write_failed events for the failure, want 1: %+v", failed, r.Events())
+	}
+}
+
+func TestTheReconcilerRecordsOneWriteFailedEventForFiveFailingTicks(t *testing.T) {
+	cfgPath := writeAccessConfig(t, "", "alpha")
+	ns := newMockNS()
+	ns.hostFwdErr = errors.New("read-only file system")
+	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r.SetChainWriter(&fakeChainWriter{})
+
+	for i := 0; i < 5; i++ {
+		if err := r.Reconcile(); err != nil {
+			t.Fatalf("Reconcile %d: %v", i, err)
+		}
+	}
+
+	var failed int
+	for _, e := range r.Events() {
+		if e.Type == "access.write_failed" && strings.Contains(e.Message, "read-only file system") {
+			failed++
+		}
+	}
+	if failed != 1 {
+		t.Errorf("the Reconciler recorded %d access.write_failed events in 5 ticks, want 1", failed)
+	}
+}
+
+func TestTheReconcilerRecordsAWriteFailedEventAgainAfterTheWriteRecovers(t *testing.T) {
+	cfgPath := writeAccessConfig(t, "", "alpha")
+	ns := newMockNS()
+	ns.hostFwdErr = errors.New("read-only file system")
+	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r.SetChainWriter(&fakeChainWriter{})
+
+	_ = r.Reconcile()
+	ns.hostFwdErr = nil
+	_ = r.Reconcile()
+	ns.hostFwdErr = errors.New("read-only file system")
+	_ = r.Reconcile()
+
+	var failed int
+	for _, e := range r.Events() {
+		if e.Type == "access.write_failed" {
+			failed++
+		}
+	}
+	if failed != 2 {
+		t.Errorf("the Reconciler recorded %d access.write_failed events, want 2", failed)
 	}
 }

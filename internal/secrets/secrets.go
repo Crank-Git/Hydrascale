@@ -16,13 +16,16 @@ import (
 // DefaultPath is the default location of the secrets file.
 const DefaultPath = "/etc/hydrascale/secrets.yaml"
 
-// Tailnet holds the upstream policy credentials of one tailnet.
+// Tailnet holds the credentials of one tailnet: the auth key and the upstream policy credentials.
 // Every field carries the tag json:"-", so no route can encode a credential value.
 type Tailnet struct {
 	TailscaleOAuthClientID     string `yaml:"tailscale_oauth_client_id,omitempty" json:"-"`
 	TailscaleOAuthClientSecret string `yaml:"tailscale_oauth_client_secret,omitempty" json:"-"`
 	HeadscaleAPIKey            string `yaml:"headscale_api_key,omitempty" json:"-"`
 	HeadscaleAddress           string `yaml:"headscale_address,omitempty" json:"-"`
+	// AuthKey is the key that joins a new node to the tailnet. The environment variable
+	// HYDRASCALE_AUTHKEY_<ID> overrides it.
+	AuthKey string `yaml:"auth_key,omitempty" json:"-"`
 }
 
 // Store is the content of the secrets file, keyed by tailnet identifier.

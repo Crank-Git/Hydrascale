@@ -49,9 +49,12 @@ type mockNS struct {
 	legacy     int    // the count that RemoveLegacyForwardRules returns
 	forwarding string // the value that NamespaceForwarding returns
 
-	pathNames   []string // the namespace of each EnsureForwardPath call, in order
-	pathWritten []string // the rules that EnsureForwardPath returns
-	pathErr     error    // the error that EnsureForwardPath returns
+	pathNames      []string // the namespace of each EnsureForwardPath call, in order
+	pathWritten    []string // the rules that EnsureForwardPath returns
+	pathErr        error    // the error that EnsureForwardPath returns
+	hostFwdCalls   int      // the count of EnsureHostForwarding calls
+	hostFwdChanged bool     // the change that EnsureHostForwarding reports
+	hostFwdErr     error    // the error that EnsureHostForwarding returns
 }
 
 func newMockNS() *mockNS {
@@ -114,6 +117,11 @@ func (m *mockNS) EnsureForwardPath(nsName string, index int, infraSubnet string)
 	return m.pathWritten, m.pathErr
 }
 
+func (m *mockNS) EnsureHostForwarding() (bool, error) {
+	m.hostFwdCalls++
+	return m.hostFwdChanged, m.hostFwdErr
+}
+
 func (m *mockNS) NamespaceForwarding(nsName string) (string, error) {
 	if m.forwarding == "" {
 		return "0", nil
@@ -123,7 +131,8 @@ func (m *mockNS) NamespaceForwarding(nsName string) (string, error) {
 
 type mockDaemon struct {
 	mu           sync.Mutex
-	healthy      map[string]bool // tailnetID -> healthy
+	healthy      map[string]bool   // tailnetID -> healthy
+	backendState map[string]string // tailnetID -> BackendState that CheckHealth returns; wins over healthy
 	startErr     map[string]error
 	stopErr      error
 	healthErr    error
@@ -216,13 +225,19 @@ func (m *mockDaemon) Stop(nsName, tailnetID string) error {
 	return nil
 }
 
-func (m *mockDaemon) CheckHealth(nsName, tailnetID string) (bool, error) {
+func (m *mockDaemon) CheckHealth(nsName, tailnetID string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.healthErr != nil {
-		return false, m.healthErr
+		return "", m.healthErr
 	}
-	return m.healthy[tailnetID], nil
+	if state, ok := m.backendState[tailnetID]; ok {
+		return state, nil
+	}
+	if !m.healthy[tailnetID] {
+		return "", errors.New("tailscaled does not answer")
+	}
+	return "Running", nil
 }
 
 func (m *mockDaemon) GetSocketPath(tailnetID string) string {
@@ -310,6 +325,7 @@ func writeTestConfig(t *testing.T, tailnets ...string) string {
 	cfgPath := filepath.Join(dir, "config.yaml")
 
 	cfg := config.DefaultConfig()
+	cfg.SecretsFile = filepath.Join(filepath.Dir(cfgPath), "secrets.yaml")
 	for _, id := range tailnets {
 		cfg.Tailnets = append(cfg.Tailnets, config.Tailnet{ID: id})
 	}

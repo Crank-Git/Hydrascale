@@ -1313,6 +1313,33 @@ func TestPutCredentialsWritesTheSecretsFileAndReturnsNoCredentialValue(t *testin
 	}
 }
 
+func TestPutCredentialsKeepsTheAuthKeyOfTheTailnet(t *testing.T) {
+	fixture := startPolicyServer(t, "http://127.0.0.1:1", []config.Tailnet{{ID: "alpha"}}, nil)
+	err := secrets.Save(fixture.secretsPath, &secrets.Store{Tailnets: map[string]secrets.Tailnet{
+		"alpha": {AuthKey: "tskey-auth-keep"},
+	}})
+	if err != nil {
+		t.Fatalf("secrets.Save: %v", err)
+	}
+
+	body := fmt.Sprintf(`{"tailscale_oauth_client_id":%q,"tailscale_oauth_client_secret":%q}`, testClientID, testClientSecret)
+	code, payload := callAccess(t, fixture.client, http.MethodPut, "/api/policy/alpha/credentials", body)
+	if code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body %s", code, http.StatusOK, payload)
+	}
+
+	stored, err := secrets.Load(fixture.secretsPath)
+	if err != nil {
+		t.Fatalf("secrets.Load: %v", err)
+	}
+	if got := stored.Tailnets["alpha"].AuthKey; got != "tskey-auth-keep" {
+		t.Errorf("the stored auth key = %q, want it kept", got)
+	}
+	if got := stored.Tailnets["alpha"].TailscaleOAuthClientSecret; got != testClientSecret {
+		t.Errorf("the stored client secret = %q, want the value of the request", got)
+	}
+}
+
 func TestPutCredentialsRefusesACredentialOfTheOtherControlServerKind(t *testing.T) {
 	headscale := newFakeHeadscale(t, "{}")
 	fixture := startPolicyServer(t, "http://127.0.0.1:1",

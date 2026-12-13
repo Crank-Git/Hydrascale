@@ -111,6 +111,26 @@ func configPath() string {
 	return config.DefaultConfigPath
 }
 
+// migrateAuthKeys moves the auth keys of the configuration file at cfgPath into the
+// secrets file. It calls record once for each moved tailnet, with the tailnet ID and
+// never the key, and it writes one line to out.
+// When the move fails, the configuration file stays unchanged, migrateAuthKeys calls
+// record once with the failure, and it returns the error. The error never holds a key.
+func migrateAuthKeys(cfgPath string, record func(eventType, tailnetID, message string), out io.Writer) error {
+	ids, err := config.MigrateAuthKeys(cfgPath)
+	if err != nil {
+		record("config.auth_key_move_failed", "", err.Error())
+		return err
+	}
+	for _, id := range ids {
+		record("config.auth_key_moved", id, "the auth key moved from the configuration file to the secrets file")
+	}
+	if len(ids) > 0 {
+		fmt.Fprintf(out, "Moved the auth keys of %d tailnets to the secrets file\n", len(ids))
+	}
+	return nil
+}
+
 func loadConfig() (*config.Config, error) {
 	path := configPath()
 	if _, err := os.Stat(path); os.IsNotExist(err) {
@@ -289,8 +309,8 @@ func printStatusTable(
 	}
 
 	fmt.Println("Tailnet Status:")
-	fmt.Printf("  %-20s %-12s %-22s %-10s %-12s %s\n", "ID", "ALIAS", "NAMESPACE", "DAEMON", "STATE", "ERROR")
-	fmt.Printf("  %-20s %-12s %-22s %-10s %-12s %s\n", "----", "-----", "---------", "------", "-----", "-----")
+	fmt.Printf("  %-20s %-12s %-22s %-18s %-12s %s\n", "ID", "ALIAS", "NAMESPACE", "DAEMON", "STATE", "ERROR")
+	fmt.Printf("  %-20s %-12s %-22s %-18s %-12s %s\n", "----", "-----", "---------", "------", "-----", "-----")
 
 	for id := range desired {
 		nsName := namespaces.GetNamespaceName(id)
@@ -304,8 +324,11 @@ func printStatusTable(
 
 		if s, ok := actual[id]; ok {
 			if s.DaemonHealthy {
-				daemonStatus = "healthy"
+				daemonStatus = healthWord(s)
 				state = "running"
+				if daemonStatus != "healthy" {
+					state = "degraded"
+				}
 			} else {
 				daemonStatus = "down"
 				state = "degraded"
@@ -329,14 +352,14 @@ func printStatusTable(
 			errMsg = le
 		}
 
-		fmt.Printf("  %-20s %-12s %-22s %-10s %-12s %s\n", id, alias, nsName, daemonStatus, state, errMsg)
+		fmt.Printf("  %-20s %-12s %-22s %-18s %-12s %s\n", id, alias, nsName, daemonStatus, state, errMsg)
 	}
 
 	// Show extra tailnets not in config. The configuration file declares no such tailnet,
 	// therefore it holds no alias either.
 	for id, s := range actual {
 		if _, wanted := desired[id]; !wanted {
-			fmt.Printf("  %-20s %-12s %-22s %-10s %-12s\n", id, "-", s.NsName, "orphan", "removing")
+			fmt.Printf("  %-20s %-12s %-22s %-18s %-12s\n", id, "-", s.NsName, "orphan", "removing")
 		}
 	}
 }
@@ -559,6 +582,12 @@ func serveCmd() *cobra.Command {
 				if err := r.SetEventLog(cfg.EventLog); err != nil {
 					fmt.Fprintf(os.Stderr, "Event log warning: %v (continuing without file logging)\n", err)
 				}
+			}
+
+			// A failed move leaves the keys in the configuration file, and the loader still
+			// reads them. The daemon therefore reports the error and keeps running.
+			if err := migrateAuthKeys(configPath(), r.RecordEvent, os.Stdout); err != nil {
+				fmt.Fprintf(os.Stderr, "Auth key migration failed: %v (the keys stay in the configuration file)\n", err)
 			}
 
 			// The migration runs before the first reconcile, so the daemon applies the
@@ -1028,4 +1057,13 @@ reconciler:
 	}
 	cmd.Flags().Bool("dry-run", false, "Show what would be done without making changes")
 	return cmd
+}
+
+// healthWord returns the word that the status table shows for a tailscaled that answers.
+// A state from an older daemon holds no Health field, and it reads healthy.
+func healthWord(s *reconciler.TailnetState) string {
+	if s.Health == "" {
+		return "healthy"
+	}
+	return s.Health
 }

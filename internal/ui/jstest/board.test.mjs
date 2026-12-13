@@ -29,6 +29,7 @@ function poll(tailnets) {
       NsName: `ns-${id}`,
       NsExists: state.ns !== false,
       DaemonHealthy: state.healthy !== false,
+      Health: state.health,
       measured_reachability: { state: state.reach || "reachable", target: "1.1.1.1" },
     };
     nodes.push({ id, kind: "tailnet", peers: state.peers || 0, veth: "10.200.0.2" });
@@ -76,6 +77,20 @@ test("the state words match the namespace view", () => {
   });
   const words = Object.fromEntries(buildBoard(status, model).map((row) => [row.id, row.state.word]));
   assert.deepEqual(words, { alpha: "healthy", beta: "not healthy", gamma: "no namespace" });
+});
+
+test("a logged-out tailscaled shows not authenticated and not healthy", () => {
+  const { status, model } = poll({
+    alpha: { health: "healthy" },
+    beta: { health: "not authenticated" },
+    gamma: { health: "starting" },
+    delta: { health: "stopped" },
+  });
+  const rows = Object.fromEntries(buildBoard(status, model).map((row) => [row.id, row.state]));
+  assert.deepEqual(rows.alpha, { tone: "ok", word: "healthy" });
+  assert.deepEqual(rows.beta, { tone: "warn", word: "not authenticated" });
+  assert.deepEqual(rows.gamma, { tone: "warn", word: "starting" });
+  assert.deepEqual(rows.delta, { tone: "", word: "stopped" });
 });
 
 test("the verdict states every tailnet as healthy when no row holds a fault", () => {

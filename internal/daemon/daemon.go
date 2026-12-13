@@ -191,7 +191,7 @@ type Manager interface {
 	Start(tailnetID, nsName string, allowUnprotected bool) error
 	UnprotectedDNS(tailnetID string) (UnprotectedRecord, bool)
 	Stop(nsName, tailnetID string) error
-	CheckHealth(nsName, tailnetID string) (bool, error)
+	CheckHealth(nsName, tailnetID string) (string, error)
 	GetSocketPath(tailnetID string) string
 	AuthorizeDaemon(tailnetID, nsName, authKey, controlURL string) error
 	RefreshDNSConfigIfReady(tailnetID, nsName string) (bool, error)
@@ -510,15 +510,17 @@ func (m *RealManager) Stop(namespaceName string, tailnetID string) error {
 	}
 }
 
-// CheckHealth checks if the tailscaled daemon in a namespace is healthy.
-// Returns true if the daemon responds to status queries within the timeout.
-func CheckHealth(namespaceName string, tailnetID string) (bool, error) {
+// CheckHealth returns the BackendState of the tailscaled daemon in a namespace.
+// It returns an error when the daemon does not answer a status query within the timeout.
+func CheckHealth(namespaceName string, tailnetID string) (string, error) {
 	return NewRealManager().CheckHealth(namespaceName, tailnetID)
 }
 
-// CheckHealth reports whether the tailscaled daemon in a namespace answers a status
-// query within the deadline.
-func (m *RealManager) CheckHealth(namespaceName string, tailnetID string) (bool, error) {
+// CheckHealth returns the BackendState that `tailscale status --json` reports.
+// A tailscaled that answers is alive, whatever its state: a logged-out tailscaled answers
+// with NeedsLogin. CheckHealth returns an error when the query fails or the output is not
+// JSON, and only then does the caller treat the process as down.
+func (m *RealManager) CheckHealth(namespaceName string, tailnetID string) (string, error) {
 	socketPath := m.socketPath(tailnetID)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -527,16 +529,17 @@ func (m *RealManager) CheckHealth(namespaceName string, tailnetID string) (bool,
 	output, err := m.runner().Run(ctx, "ip", "netns", "exec", namespaceName,
 		"tailscale", "--socket="+socketPath, "status", "--json")
 	if err != nil {
-		return false, fmt.Errorf("health check failed for %s: %w", tailnetID, err)
+		return "", fmt.Errorf("health check failed for %s: %w", tailnetID, err)
 	}
 
-	// Verify we got valid JSON back
-	var result map[string]interface{}
+	var result struct {
+		BackendState string `json:"BackendState"`
+	}
 	if err := json.Unmarshal(output, &result); err != nil {
-		return false, fmt.Errorf("invalid status JSON for %s: %w", tailnetID, err)
+		return "", fmt.Errorf("invalid status JSON for %s: %w", tailnetID, err)
 	}
 
-	return true, nil
+	return result.BackendState, nil
 }
 
 // minimalChildEnv returns the environment of a child process of the daemon.

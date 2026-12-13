@@ -352,3 +352,46 @@ func TestARealManagerWithNoRunnerUsesTheOSRunner(t *testing.T) {
 		t.Errorf("stateDir() = %q, want %q", m.stateDir(), DefaultStateDir)
 	}
 }
+
+func TestCheckHealthReturnsTheBackendStateOfEachValue(t *testing.T) {
+	base := t.TempDir()
+	args := []string{"netns", "exec", "ns-corp", "tailscale",
+		"--socket=" + filepath.Join(base, "corp", "tailscaled.sock"), "status", "--json"}
+
+	for _, state := range []string{"Running", "NeedsLogin", "NeedsMachineAuth", "NoState", "Starting", "Stopped"} {
+		rec := execx.NewRecorder(t)
+		rec.Script(execx.Result{Output: []byte(`{"Version":"1.80","BackendState":"` + state + `"}`)}, "ip", args...)
+		m := &RealManager{Runner: rec, StateDir: base}
+
+		got, err := m.CheckHealth("ns-corp", "corp")
+		if err != nil || got != state {
+			t.Errorf("CheckHealth = %q, %v; want %q", got, err, state)
+		}
+	}
+}
+
+func TestCheckHealthFailsWhenTheStatusQueryFails(t *testing.T) {
+	base := t.TempDir()
+	args := []string{"netns", "exec", "ns-corp", "tailscale",
+		"--socket=" + filepath.Join(base, "corp", "tailscaled.sock"), "status", "--json"}
+	rec := execx.NewRecorder(t)
+	rec.Script(execx.Result{Err: fmt.Errorf("connection refused")}, "ip", args...)
+	m := &RealManager{Runner: rec, StateDir: base}
+
+	if got, err := m.CheckHealth("ns-corp", "corp"); err == nil {
+		t.Errorf("CheckHealth = %q, nil; want an error", got)
+	}
+}
+
+func TestCheckHealthFailsWhenTheOutputIsNotJSON(t *testing.T) {
+	base := t.TempDir()
+	args := []string{"netns", "exec", "ns-corp", "tailscale",
+		"--socket=" + filepath.Join(base, "corp", "tailscaled.sock"), "status", "--json"}
+	rec := execx.NewRecorder(t)
+	rec.Script(execx.Result{Output: []byte("not json")}, "ip", args...)
+	m := &RealManager{Runner: rec, StateDir: base}
+
+	if _, err := m.CheckHealth("ns-corp", "corp"); err == nil {
+		t.Error("CheckHealth returned no error for output that is not JSON")
+	}
+}
