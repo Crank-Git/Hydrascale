@@ -120,6 +120,9 @@ func NewServer(socketPath string, r *reconciler.Reconciler) *Server {
 // Start listens on the Unix socket and begins serving HTTP.
 // If a stale socket file exists and connection is refused, it is removed first.
 func (s *Server) Start() error {
+	if err := ensureSocketDirectory(filepath.Dir(s.socketPath)); err != nil {
+		return err
+	}
 	if _, err := os.Stat(s.socketPath); err == nil {
 		// Socket file exists — check if it's stale.
 		conn, err := net.Dial("unix", s.socketPath)
@@ -168,6 +171,25 @@ func (s *Server) Start() error {
 	}()
 
 	log.Printf("api: listening on %s", s.socketPath)
+	return nil
+}
+
+// ensureSocketDirectory creates the directory of the control socket with mode 0750 when it
+// is missing. An existing directory keeps its mode, because the operator may have widened
+// it on purpose. The explicit chmod makes the mode independent of the process umask.
+func ensureSocketDirectory(dir string) error {
+	if _, err := os.Stat(dir); err == nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("failed to read the socket directory %s: %w", dir, err)
+	}
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return fmt.Errorf("failed to create the socket directory %s: %w", dir, err)
+	}
+	if err := os.Chmod(dir, 0o750); err != nil {
+		return fmt.Errorf("failed to set the mode of the socket directory %s: %w", dir, err)
+	}
+	log.Printf("api: created the socket directory %s", dir)
 	return nil
 }
 
