@@ -2,6 +2,7 @@ package main
 
 import (
 	"compress/gzip"
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -12,7 +13,9 @@ import (
 
 	"hydrascale/internal/config"
 	"hydrascale/internal/daemon"
+	"hydrascale/internal/execx"
 	"hydrascale/internal/namespaces"
+	"hydrascale/internal/tsversion"
 
 	"github.com/spf13/cobra"
 )
@@ -333,6 +336,11 @@ func runPreflight(p *prompter, acceptDNS, force bool) error {
 		}
 	}
 
+	if err := checkTailscaledVersion(execx.OSRunner{}); err != nil {
+		fmt.Printf("  ✗ %v\n", err)
+		return err
+	}
+
 	if v, _ := os.ReadFile("/proc/sys/net/ipv4/ip_forward"); strings.TrimSpace(string(v)) != "1" {
 		fmt.Println("  ✗ net.ipv4.ip_forward is disabled")
 		if p.yesNo("    Enable IP forwarding now (and persist)?", true) {
@@ -359,6 +367,21 @@ func runPreflight(p *prompter, acceptDNS, force bool) error {
 		return err
 	}
 	fmt.Println("  ✓ the host tailscaled does not take over the host DNS")
+	return nil
+}
+
+// checkTailscaledVersion returns an error when tailscaled is older than the minimum
+// version, or when its version is unreadable. A missing tailscaled already failed the
+// PATH check, so the error of a missing binary reports the same cause.
+func checkTailscaledVersion(r execx.Runner) error {
+	res, err := tsversion.Check(context.Background(), r)
+	if err != nil {
+		return fmt.Errorf("cannot confirm the tailscaled version (minimum %s): %w", tsversion.Minimum, err)
+	}
+	if !res.Safe {
+		return fmt.Errorf("tailscaled %s is older than the minimum %s. Update tailscaled, then run hydrascale init again", res.Found, res.Minimum)
+	}
+	fmt.Printf("  ✓ tailscaled %s (minimum %s)\n", res.Found, res.Minimum)
 	return nil
 }
 
