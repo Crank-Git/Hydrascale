@@ -197,5 +197,6 @@ func (r *Reconciler) reportForeignDrops() {
 		return
 	}
 	r.emit("access.foreign_drop", "", fmt.Sprintf(
-		"another program drops forwarded or input traffic that no rule accepts: %s", description))
+		"another program drops forwarded or input traffic that no rule accepts: %s; to remove the drop, %s",
+		description, access.ForeignDropRemedies))
 }

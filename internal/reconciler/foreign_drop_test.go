@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"hydrascale/internal/access"
 	"hydrascale/internal/config"
 	"hydrascale/internal/execx"
 )
@@ -54,6 +55,9 @@ func TestTheReconcilerRecordsTheForeignDropOfAnIptablesNftTable(t *testing.T) {
 	}
 	if !strings.Contains(got[0].Message, "ip filter FORWARD") {
 		t.Errorf("message %q does not name ip filter FORWARD", got[0].Message)
+	}
+	if !strings.Contains(got[0].Message, access.ForeignDropRemedies) {
+		t.Errorf("message %q does not name the remedies", got[0].Message)
 	}
 }
 

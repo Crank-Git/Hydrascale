@@ -348,6 +348,11 @@ func runPreflight(p *prompter, acceptDNS, force bool, backend string) error {
 			return err
 		}
 		fmt.Println("  ✓ nft passes the preflight check of the nftables backend")
+		if err := checkForeignForwardDrops(context.Background(), execx.OSRunner{}); err != nil {
+			fmt.Printf("  ✗ %v\n", err)
+			return err
+		}
+		fmt.Println("  ✓ no other table drops forwarded traffic")
 	}
 
 	if err := checkTailscaledVersion(execx.OSRunner{}); err != nil {

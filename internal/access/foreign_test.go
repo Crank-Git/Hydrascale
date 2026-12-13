@@ -80,3 +80,36 @@ func TestFindForeignDropsReadsTheCaptureOfTheTestHost(t *testing.T) {
 		}
 	}
 }
+
+func TestRefuseForwardDropsStopsForAForwardChainWithPolicyDrop(t *testing.T) {
+	err := RefuseForwardDrops(decodeFixture(t, "ruleset_docker_nft.json"))
+	if err == nil {
+		t.Fatal("RefuseForwardDrops = nil, want a refusal")
+	}
+	for _, want := range []string{"ip filter FORWARD", ForeignDropRemedies} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not hold %q", err, want)
+		}
+	}
+}
+
+func TestRefuseForwardDropsPassesARulesetWithNoForwardDrop(t *testing.T) {
+	if err := RefuseForwardDrops(decodeFixture(t, "ruleset_no_drop.json")); err != nil {
+		t.Errorf("RefuseForwardDrops = %v, want nil", err)
+	}
+}
+
+func TestForwardDropsOmitsADropOnTheInputHook(t *testing.T) {
+	got := ForwardDrops([]ForeignDrop{{Hook: "input", Chain: "INPUT"}, {Hook: "forward", Chain: "FORWARD"}})
+	if len(got) != 1 || got[0].Chain != "FORWARD" {
+		t.Errorf("ForwardDrops = %v, want the forward chain alone", got)
+	}
+}
+
+func TestTheRemediesNameBothWaysToRemoveTheDrop(t *testing.T) {
+	for _, want := range []string{"firewall-backend", "nftables", "firewall_backend: iptables"} {
+		if !strings.Contains(ForeignDropRemedies, want) {
+			t.Errorf("the remedies do not name %q", want)
+		}
+	}
+}
