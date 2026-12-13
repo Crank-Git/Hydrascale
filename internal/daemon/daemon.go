@@ -11,11 +11,13 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	"hydrascale/internal/execx"
 	"hydrascale/internal/namespaces"
+	"hydrascale/internal/nftables"
 )
 
 // DefaultStateDir is the base directory for per-tailnet state.
@@ -210,9 +212,14 @@ type RealManager struct {
 	Starter  execx.Starter
 	StateDir string
 	// FirewallBackend holds the value of the key firewall_backend: "iptables" or
-	// "nftables". An empty value means "iptables". The field changes no behaviour yet; the
-	// start of tailscaled reads it in issue #519.
+	// "nftables". An empty value means "iptables". With "nftables", Start sets
+	// TS_DEBUG_FIREWALL_MODE=nftables for tailscaled, and CheckHealth reads the tables.
 	FirewallBackend string
+	// OnEvent receives the events that the manager records. It can be nil.
+	OnEvent func(eventType, tailnetID, message string)
+
+	modeMu      sync.Mutex
+	modeChecked map[string]bool
 }
 
 // NewRealManager returns a new RealManager that runs a command on the host.
@@ -394,7 +401,7 @@ func (m *RealManager) Start(tailnetID string, namespaceName string, allowUnprote
 	child, err := m.starter().Start(execx.Spec{
 		Name: "ip",
 		Args: args,
-		Env:  minimalChildEnv(),
+		Env:  minimalChildEnv(m.FirewallBackend),
 		SysProcAttr: &syscall.SysProcAttr{
 			Setpgid:   true,
 			Pdeathsig: syscall.SIGTERM,
@@ -543,18 +550,91 @@ func (m *RealManager) CheckHealth(namespaceName string, tailnetID string) (strin
 		return "", fmt.Errorf("invalid status JSON for %s: %w", tailnetID, err)
 	}
 
+	if result.BackendState == "Running" {
+		m.checkTailscaledMode(namespaceName, tailnetID)
+	}
 	return result.BackendState, nil
+}
+
+// tailscaledTablePrefix starts the name of each table that tailscaled writes in the mode
+// nftables. The mode iptables-nft writes the tables "filter" and "nat" instead.
+const tailscaledTablePrefix = "ts-"
+
+// nsRunner runs each command inside a network namespace.
+type nsRunner struct {
+	inner execx.Runner
+	ns    string
+}
+
+func (n nsRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	full := append([]string{"netns", "exec", n.ns, name}, args...)
+	return n.inner.Run(ctx, "ip", full...)
+}
+
+// checkTailscaledMode reads the tables of a namespace once per process. With the backend
+// nftables, it records access.tailscaled_mode when no table of tailscaled exists.
+// It only reads and only records: the table of the daemon does not depend on the mode of
+// tailscaled, so the start continues. See decision 6 of issue #490.
+// tailscaled writes its tables after it reaches the state Running, so CheckHealth calls
+// this method then and not at the start of the process.
+func (m *RealManager) checkTailscaledMode(namespaceName, tailnetID string) {
+	if m.FirewallBackend != "nftables" {
+		return
+	}
+	m.modeMu.Lock()
+	if m.modeChecked[namespaceName] {
+		m.modeMu.Unlock()
+		return
+	}
+	m.modeMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, rs, err := nftables.ListRuleset(ctx, nsRunner{inner: m.runner(), ns: namespaceName})
+	if err != nil {
+		// Do not mark the namespace as checked: the next health check tries again.
+		log.Printf("cannot read the nft tables of %s: %v", namespaceName, err)
+		return
+	}
+	m.modeMu.Lock()
+	if m.modeChecked == nil {
+		m.modeChecked = map[string]bool{}
+	}
+	m.modeChecked[namespaceName] = true
+	m.modeMu.Unlock()
+
+	var found []string
+	for _, t := range rs.Tables {
+		if strings.HasPrefix(t.Name, tailscaledTablePrefix) {
+			return
+		}
+		found = append(found, t.Family+" "+t.Name)
+	}
+	if m.OnEvent == nil {
+		return
+	}
+	list := "none"
+	if len(found) > 0 {
+		list = strings.Join(found, ", ")
+	}
+	m.OnEvent("access.tailscaled_mode", tailnetID, fmt.Sprintf(
+		"tailscaled wrote no nftables table in namespace %s; tables found: %s", namespaceName, list))
 }
 
 // minimalChildEnv returns the environment of a child process of the daemon.
 // The daemon holds an auth key in HYDRASCALE_AUTHKEY_<ID> for each tailnet that uses
 // one. A child that inherits the complete environment carries the key of every tailnet
 // into /proc/<pid>/environ. See SA-20.
-func minimalChildEnv() []string {
-	return []string{
+// With the backend "nftables", the environment also holds TS_DEBUG_FIREWALL_MODE=nftables.
+func minimalChildEnv(backend string) []string {
+	env := []string{
 		"PATH=" + os.Getenv("PATH"),
 		"HOME=" + os.Getenv("HOME"),
 	}
+	if backend == "nftables" {
+		env = append(env, "TS_DEBUG_FIREWALL_MODE=nftables")
+	}
+	return env
 }
 
 // buildTailscaleUpArgs constructs the argument list for `tailscale up`.
