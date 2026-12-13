@@ -10,6 +10,8 @@ ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=5s
 WorkingDirectory=/var/lib/hydrascale
+StateDirectory=hydrascale
+StateDirectoryMode=0750
 
 # Note: systemd sandboxing (ProtectSystem, NoNewPrivileges, ProtectHome)
 # is intentionally omitted. Hydrascale requires full access to iptables,
