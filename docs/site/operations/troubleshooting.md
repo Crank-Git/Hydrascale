@@ -63,12 +63,17 @@ Read the events of the tailnet:
 sudo journalctl -u hydrascale -n 50 | grep tailnet.not_authenticated
 ```
 
-If the message names `net.ipv4.ip_forward`, the daemon could not set the sysctl, and the
-namespace cannot reach the control server. Set it by hand, then read the state again:
+The daemon sets `net.ipv4.ip_forward` on each tick. If the message names that sysctl, the
+write failed, and the namespace cannot reach the control server. Read the matching
+`access.write_failed` event for the reason. Two examples are a read-only `/proc/sys` in a
+container, and a security module that denies the write.
 
 ```bash
-sudo sysctl -w net.ipv4.ip_forward=1
+sudo journalctl -u hydrascale -n 50 | grep access.write_failed
 ```
+
+Fix that cause. The daemon sets the value on its next tick. To keep the value across boots
+without the daemon, you can set it in a file of `/etc/sysctl.d`. This step is optional.
 
 If the message does not name the sysctl, log the tailnet in. Open the Namespaces view of the
 console, or add an auth key to the secrets file.
