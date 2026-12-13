@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"hydrascale/internal/access"
 	"hydrascale/internal/config"
+	"hydrascale/internal/namespaces"
 )
 
 // nftReconciler returns a Reconciler with the nftables backend and one running namespace.
@@ -56,7 +58,7 @@ func TestTheNftablesBackendRecordsAccessWriteFailedForAFailedWrite(t *testing.T)
 
 func TestTheNftablesBackendWritesTheIPv6RulesIntoTheSameTable(t *testing.T) {
 	r, w := nftReconciler(t, "access:\n  rules:\n    - from: alpha\n      to: internet\n", newMockNS())
-	r.ipv6 = &fakeIPv6Host{host: upstreamHost(false), log: &callLog{}}
+	r.ipv6 = &fakeIPv6Host{host: upstreamHost(true), log: &callLog{}}
 
 	if err := r.Reconcile(); err != nil {
 		t.Fatal(err)
@@ -131,4 +133,30 @@ func contains(list []string, want string) bool {
 		}
 	}
 	return false
+}
+
+func TestTheNftablesBackendRecordsNoJumpDisplacedOverSeveralTicks(t *testing.T) {
+	r, w := nftReconciler(t, "", newMockNS())
+	// A displaced jump in the result must not reach the event log, because the table holds no jump rule.
+	w.jumps = []access.Placement{{Parent: access.ParentForward, Position: 3, Above: []string{"DOCKER-USER"}}}
+	for i := 0; i < 4; i++ {
+		if err := r.Reconcile(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := eventMessages(r, "access.jump_displaced"); len(got) != 0 {
+		t.Errorf("access.jump_displaced events = %v, want none", got)
+	}
+	if r.access6 != nil {
+		t.Error("the nftables backend built the IPv6 iptables writer")
+	}
+}
+
+func TestTheNftablesBackendBuildsTheNftWriterAndNoIptablesWriter(t *testing.T) {
+	cfgPath := writeAccessConfig(t, "", "alpha")
+	r := New(cfgPath, &namespaces.RealManager{}, newMockDaemon(), newMockRouting(), time.Second, nil, "10.200.0.0/16",
+		WithFirewallBackend(config.BackendNftables))
+	if _, ok := r.access.(*access.NftWriter); !ok || r.access6 != nil {
+		t.Errorf("access = %T, access6 = %v; want the NftWriter and no IPv6 writer", r.access, r.access6)
+	}
 }
