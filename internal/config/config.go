@@ -15,6 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"hydrascale/internal/access"
+	"hydrascale/internal/secrets"
 )
 
 // validIDPattern restricts tailnet IDs to safe characters.
@@ -57,6 +58,8 @@ type Tailnet struct {
 	ExitNode string `yaml:"exit_node,omitempty"`
 	// AuthKey carries the tag json:"-", because GET /api/status encodes this struct and
 	// returned the key to every caller of the control socket. See SA-1.
+	// The loader reads AuthKey for the migration only. MigrateAuthKeys moves the key to
+	// the secrets file, and no route writes it here.
 	AuthKey    string `yaml:"auth_key,omitempty" json:"-"`
 	HostAccess *bool  `yaml:"host_access,omitempty"`
 	ControlURL string `yaml:"control_url,omitempty"`
@@ -555,14 +558,72 @@ func AuthKeyEnvVar(id string) string {
 	return "HYDRASCALE_AUTHKEY_" + strings.ToUpper(strings.ReplaceAll(id, "-", "_"))
 }
 
-// ResolveAuthKey returns the auth key for a tailnet, checking env var first, then config.
-// Env var format: HYDRASCALE_AUTHKEY_<ID> where ID is uppercased with dashes replaced by underscores.
-func ResolveAuthKey(tailnetID string, configKey string) string {
-	envKey := AuthKeyEnvVar(tailnetID)
-	if v := os.Getenv(envKey); v != "" {
-		return v
+// ResolveAuthKey returns the auth key for a tailnet.
+// The order is the environment variable HYDRASCALE_AUTHKEY_<ID>, then the secrets file
+// that secretsPath names, then configKey. configKey is the value of a configuration file
+// that the migration has not yet moved, so a failed migration does not stop a tailnet.
+// ResolveAuthKey returns an error when the secrets file is unreadable and no
+// environment variable holds a key. The error never holds a key.
+func ResolveAuthKey(tailnetID, secretsPath, configKey string) (string, error) {
+	if v := os.Getenv(AuthKeyEnvVar(tailnetID)); v != "" {
+		return v, nil
 	}
-	return configKey
+	store, err := secrets.Load(secretsPath)
+	if err != nil {
+		if configKey != "" {
+			return configKey, nil
+		}
+		return "", err
+	}
+	if v := store.Tailnets[tailnetID].AuthKey; v != "" {
+		return v, nil
+	}
+	return configKey, nil
+}
+
+// MigrateAuthKeys moves every auth_key of the configuration file at cfgPath into the
+// secrets file, and it writes the configuration file again without the keys.
+// MigrateAuthKeys returns the IDs of the tailnets that it moved, never a key.
+// A key that the secrets file already holds stays, because the secrets file wins in the
+// read order. When any step fails, MigrateAuthKeys leaves the configuration file
+// unchanged and returns the error, so the loader keeps the keys.
+func MigrateAuthKeys(cfgPath string) ([]string, error) {
+	cfg, err := LoadConfig(cfgPath)
+	if err != nil {
+		return nil, err
+	}
+	var moved []string
+	for _, tn := range cfg.Tailnets {
+		if tn.AuthKey != "" {
+			moved = append(moved, tn.ID)
+		}
+	}
+	if len(moved) == 0 {
+		return nil, nil
+	}
+
+	store, err := secrets.Load(cfg.SecretsFile)
+	if err != nil {
+		return nil, fmt.Errorf("move the auth keys: %w", err)
+	}
+	for i, tn := range cfg.Tailnets {
+		if tn.AuthKey == "" {
+			continue
+		}
+		entry := store.Tailnets[tn.ID]
+		if entry.AuthKey == "" {
+			entry.AuthKey = tn.AuthKey
+			store.Tailnets[tn.ID] = entry
+		}
+		cfg.Tailnets[i].AuthKey = ""
+	}
+	if err := secrets.Save(cfg.SecretsFile, store); err != nil {
+		return nil, fmt.Errorf("move the auth keys: %w", err)
+	}
+	if err := SaveConfig(cfgPath, cfg); err != nil {
+		return nil, fmt.Errorf("move the auth keys: %w", err)
+	}
+	return moved, nil
 }
 
 // ValidateControlURL checks that a control URL is empty or a valid https URL with a host.

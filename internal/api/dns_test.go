@@ -246,6 +246,7 @@ func TestTheDNSRouteReportsTheHostFilePathAndTheAllowUnprotectedKey(t *testing.T
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.yaml")
 	cfg := config.DefaultConfig()
+	cfg.SecretsFile = filepath.Join(filepath.Dir(cfgPath), "secrets.yaml")
 	cfg.DNS.AllowUnprotected = true
 	if err := config.SaveConfig(cfgPath, cfg); err != nil {
 		t.Fatalf("SaveConfig: %v", err)

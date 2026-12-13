@@ -20,6 +20,7 @@ tailnets:
   corp-prod:
     tailscale_oauth_client_id: "..."
     tailscale_oauth_client_secret: "..."
+    auth_key: "tskey-auth-..."
   homelab:
     headscale_api_key: "..."
     headscale_address: "https://headscale.example.com"
@@ -35,6 +36,26 @@ sudo "$EDITOR" /etc/hydrascale/secrets.yaml
 If the file does not exist, the daemon reads a credential from the environment variables
 alone. See [An environment variable overrides a file value](#an-environment-variable-overrides-a-file-value).
 The console writes the same values through `PUT /api/policy/{id}/credentials`.
+
+## The auth key
+
+The auth key joins a new node to a tailnet. The daemon reads it in this order:
+
+1. The environment variable `HYDRASCALE_AUTHKEY_<ID>`.
+2. The key `auth_key` of the tailnet in the secrets file.
+
+The control API route `POST /api/tailnet/add` writes the key it receives into the secrets
+file at mode `0600`. The route never writes the key into the configuration file.
+
+An older configuration file can hold `tailnets[].auth_key`. When the daemon starts, it
+moves each such key into the secrets file and writes the configuration file again without
+the key. The daemon records one event `config.auth_key_moved` for each tailnet. The event
+holds the tailnet identifier and never the key. If the secrets file already holds a key
+for the tailnet, that key stays.
+
+If the move fails, the daemon keeps the configuration file unchanged. It records the event
+`config.auth_key_move_failed` and writes the error to the standard error stream. The keys
+stay in the configuration file, and the daemon still reads them.
 
 ## A Tailscale credential
 

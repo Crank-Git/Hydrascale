@@ -56,6 +56,7 @@ func writeAccessConfig(t *testing.T, set *access.RuleSet, tailnets ...string) st
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.yaml")
 	cfg := config.DefaultConfig()
+	cfg.SecretsFile = filepath.Join(filepath.Dir(cfgPath), "secrets.yaml")
 	for _, id := range tailnets {
 		cfg.Tailnets = append(cfg.Tailnets, config.Tailnet{ID: id})
 	}
@@ -469,6 +470,7 @@ func TestNoAccessResponseBodyHoldsAnAuthKey(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.yaml")
 	cfg := config.DefaultConfig()
+	cfg.SecretsFile = filepath.Join(filepath.Dir(cfgPath), "secrets.yaml")
 	cfg.Tailnets = append(cfg.Tailnets,
 		config.Tailnet{ID: "alpha", AuthKey: authKey},
 		config.Tailnet{ID: "beta"})

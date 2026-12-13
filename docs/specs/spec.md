@@ -6,7 +6,7 @@ status: approved
 spec_version: 2
 created: 2026-08-04
 approved: 2026-10-09
-html_generated: 2026-11-15
+html_generated: 2026-12-13
 branch_model: dev-and-live
 features:
   - id: foundation
@@ -372,6 +372,7 @@ returns its contents. The console writes it through a dedicated route.
 ```yaml
 tailnets:
   jbones:
+    auth_key: ""
     tailscale_oauth_client_id: ""
     tailscale_oauth_client_secret: ""
   corp:
@@ -381,6 +382,10 @@ tailnets:
 
 An environment variable overrides the matching file value. The variable names follow the
 existing `HYDRASCALE_AUTHKEY_<ID>` pattern.
+
+The key `auth_key` holds the auth key of a tailnet. The configuration file holds no auth
+key. At start, the daemon moves a `tailnets[].auth_key` of an older configuration file into
+this file.
 
 ### Event
 
@@ -1015,6 +1020,7 @@ advance to `status: built`. |
 | 2026-11-15 | 1 | **The toolchain moves to Go 1.26.11.** `govulncheck` named GO-2026-6859 in `net/http@go1.26.10`, with the trace `internal/api/server.go:164:31: api.Start calls http.Server.Serve`. The advisory names `net/http@go1.26.11` as its fix, so the move follows the precedent of pull requests #461 and #477. `go.mod`, `.github/workflows/ci.yml`, and `.github/workflows/release.yml` hold `1.26.11`. |
 | 2026-11-15 | 1 | **Issue #482: the command of `hydrascale exec` resolved no name of a peer.** `ip netns exec` places `/etc/netns/<ns>/resolv.conf` over `/etc/resolv.conf`, and that file holds the host upstreams. The namespace `tailscaled` writes `nameserver 100.100.100.100` into the upper directory of its `/etc` overlay, and only the mount namespace of `__nsdaemon` holds that overlay. On the test host, `hydrascale exec havoc -- getent hosts nt-micro` printed nothing. FR-dns-20 to FR-dns-23 add the helper `__nsexec`, which places the file of `tailscaled` over `/etc/resolv.conf` for the command. FR-dns-19 stays free for pull request #481. |
 | 2026-11-21 | 1 | **Decision: the README uses the voice of the operator.** The operator chose to exempt `README.md` from Simplified Technical English, so that the README reads in the voice of the operator. Every other document keeps the standard. `CLAUDE.md` and `.claude/rules/ste.md` state the exception. The section What Hydrascale does becomes Why Hydrascale (FR-readme-2, FR-readme-4), and it states the reason for the project. FR-readme-10 now permits that reason in the README. The header adds a row of links (FR-readme-3). `scripts/readme_test.go` checks the new section name. |
+| 2026-12-13 | 1 | **Issue #509: the auth key moves from the configuration file to the secrets file.** The operator answered "Move keys to secrets". The secrets file now holds `auth_key` for each tailnet, and the read order is the environment variable, then the secrets file. `POST /api/tailnet/add` writes the key into the secrets file. At start, the daemon moves each `auth_key` of the configuration file into the secrets file, records the event `config.auth_key_moved` with the tailnet identifier and never the key, and keeps the configuration file unchanged when the move fails. |
 
 ## Issue map
 

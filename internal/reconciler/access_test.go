@@ -71,6 +71,7 @@ func writeAccessConfig(t *testing.T, body string, tailnets ...string) string {
 	cfgPath := filepath.Join(dir, "config.yaml")
 
 	cfg := config.DefaultConfig()
+	cfg.SecretsFile = filepath.Join(filepath.Dir(cfgPath), "secrets.yaml")
 	for _, id := range tailnets {
 		cfg.Tailnets = append(cfg.Tailnets, config.Tailnet{ID: id})
 	}

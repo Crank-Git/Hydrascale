@@ -21,6 +21,7 @@ func writePublishConfig(t *testing.T) string {
 	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
 	on := true
 	cfg := config.DefaultConfig()
+	cfg.SecretsFile = filepath.Join(filepath.Dir(cfgPath), "secrets.yaml")
 	cfg.Tailnets = []config.Tailnet{
 		{ID: "alpha", HostAccess: &on, Publish: []string{"tcp/22"}},
 		{ID: "beta"},

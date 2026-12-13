@@ -150,6 +150,8 @@ func writeTestConfig(t *testing.T, tailnets ...string) string {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.yaml")
 	cfg := config.DefaultConfig()
+	// A route that stores an auth key must never write to /etc/hydrascale in a test.
+	cfg.SecretsFile = filepath.Join(dir, "secrets.yaml")
 	for _, id := range tailnets {
 		cfg.Tailnets = append(cfg.Tailnets, config.Tailnet{ID: id})
 	}
@@ -539,6 +541,7 @@ func TestConfigEndpoint_HostAccess(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.yaml")
 	cfg := config.DefaultConfig()
+	cfg.SecretsFile = filepath.Join(filepath.Dir(cfgPath), "secrets.yaml")
 	enabled := true
 	cfg.Tailnets = append(cfg.Tailnets,
 		config.Tailnet{ID: "alpha", HostAccess: &enabled, AuthKey: "tskey-secret"},

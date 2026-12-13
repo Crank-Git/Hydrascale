@@ -504,6 +504,10 @@ func (r *Reconciler) lastReachability(tailnetID string) *reach.Result {
 	return &res
 }
 
+// AuthKeyResolver returns the auth key of a new tailnet.
+// Tests replace it, so that no test reads a secrets file of the host. See #509.
+var AuthKeyResolver = config.ResolveAuthKey
+
 // Diff computes the actions needed to move from actual to desired state.
 func (r *Reconciler) Diff(desired map[string]config.Tailnet, actual map[string]*TailnetState) []Action {
 	var actions []Action
@@ -535,7 +539,17 @@ func (r *Reconciler) Diff(desired map[string]config.Tailnet, actual map[string]*
 			actions = append(actions, Action{Type: ActionCreateNS, TailnetID: id, NsName: ns})
 			actions = append(actions, Action{Type: ActionStartDaemon, TailnetID: id, NsName: ns})
 			// If an auth key is available, schedule authorization after daemon start
-			authKey := config.ResolveAuthKey(id, desired[id].AuthKey)
+			// Without a loaded configuration the daemon knows no secrets path, so it reads
+			// no file. The empty path makes the secrets file absent.
+			secretsPath := ""
+			if cfgErr == nil {
+				secretsPath = cfg.SecretsFile
+			}
+			authKey, keyErr := AuthKeyResolver(id, secretsPath, desired[id].AuthKey)
+			if keyErr != nil {
+				// The error holds a path and a reason, never a key.
+				r.emit("auth_key.unreadable", id, keyErr.Error())
+			}
 			if authKey != "" {
 				var controlURL string
 				if cfgErr == nil {

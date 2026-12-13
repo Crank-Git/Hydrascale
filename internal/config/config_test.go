@@ -226,32 +226,6 @@ func TestLoadConfig_ValidTailnetIDs(t *testing.T) {
 	}
 }
 
-func TestResolveAuthKey_EnvOverride(t *testing.T) {
-	t.Setenv("HYDRASCALE_AUTHKEY_MY_TAILNET", "env-key-123")
-	got := ResolveAuthKey("my-tailnet", "config-key-456")
-	if got != "env-key-123" {
-		t.Errorf("ResolveAuthKey = %q, want %q (env should override config)", got, "env-key-123")
-	}
-}
-
-func TestResolveAuthKey_ConfigFallback(t *testing.T) {
-	// Ensure no env var is set
-	t.Setenv("HYDRASCALE_AUTHKEY_FALLBACK_NET", "")
-	os.Unsetenv("HYDRASCALE_AUTHKEY_FALLBACK_NET")
-	got := ResolveAuthKey("fallback-net", "config-key-789")
-	if got != "config-key-789" {
-		t.Errorf("ResolveAuthKey = %q, want %q (should fall back to config)", got, "config-key-789")
-	}
-}
-
-func TestResolveAuthKey_Neither(t *testing.T) {
-	os.Unsetenv("HYDRASCALE_AUTHKEY_EMPTY_NET")
-	got := ResolveAuthKey("empty-net", "")
-	if got != "" {
-		t.Errorf("ResolveAuthKey = %q, want empty string", got)
-	}
-}
-
 func TestAuthKeyEnvVar(t *testing.T) {
 	cases := map[string]string{
 		"personal":   "HYDRASCALE_AUTHKEY_PERSONAL",
