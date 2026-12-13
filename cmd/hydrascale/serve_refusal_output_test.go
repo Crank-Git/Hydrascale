@@ -8,11 +8,12 @@ import (
 
 func TestAFailedServePrintsNoUsageText(t *testing.T) {
 	useConfig(t, "firewall_backend: pf\n")
+	configured := cfgFile
 	var out bytes.Buffer
 	root := rootCommand()
 	root.SetOut(&out)
 	root.SetErr(&out)
-	root.SetArgs([]string{"serve"})
+	root.SetArgs([]string{"--config", configured, "serve"})
 
 	err := root.Execute()
 
