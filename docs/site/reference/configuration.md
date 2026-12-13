@@ -22,6 +22,9 @@ host_access: false
 # The subnet of the veth pairs (default: 10.200.0.0/16).
 # infra_subnet: "10.200.0.0/16"
 
+# The firewall backend: iptables or nftables (default: iptables).
+# firewall_backend: iptables
+
 # The routing table that holds every host route of the daemon (default: the main table).
 # route_table: 53
 
@@ -81,6 +84,7 @@ reconciler:
 | `host_access` | `false` | Host access to the peers of every tailnet. The key `tailnets[].host_access` overrides it for one tailnet. |
 | `control_url` | empty | The control server URL for every tailnet that declares none. An empty value selects the Tailscale coordination server. The URL needs the scheme `https`, unless the host is a loopback address. |
 | `infra_subnet` | `10.200.0.0/16` | The subnet of the veth pairs between the host and the namespaces. The value is an IPv4 CIDR of `/16` or larger. Change it when `10.200.0.0/16` collides with a route on the network. |
+| `firewall_backend` | `iptables` | The firewall backend that writes the rules of the daemon: `iptables` or `nftables`. See [The firewall backend](#the-firewall-backend). |
 | `route_table` | absent | The routing table that holds every route that the daemon writes on the host. See [The route table](#the-route-table). |
 | `ipv6` | `false` | Lets the daemon set `net.ipv6.conf.all.forwarding` on a kernel older than Linux 6.17. A newer kernel holds `force_forwarding`, and it gets the IPv6 path of each namespace without this key. |
 | `socket_group` | empty | The Unix group that reaches the control socket. An empty value keeps the socket root only. See [Remote access](../operations/remote-access.md). |
@@ -176,6 +180,32 @@ address with no edit. The console has no authentication. Read
 | Key | Default | Description |
 |---|---|---|
 | `mesh.enabled` | `false` | The daemon reads this key and does not act on it. The struct holds it for a later mesh mode. |
+
+## The firewall backend
+
+The key `firewall_backend` selects the program that writes the firewall rules of the
+daemon. The key accepts two values:
+
+- `iptables` writes the rules with `iptables` and `ip6tables`. This is the default, and an
+  absent key means `iptables`.
+- `nftables` writes the rules with `nft`. The host needs no `iptables` program.
+
+The daemon rejects any other value when it loads the file. The message names the key and
+lists the two valid values.
+
+The daemon reads the key once, when it starts. A change of the key takes effect at the next
+restart of the daemon. The status answer of `GET /api/status` reports the value in the field
+`access.backend`, and the access view of the console shows it on the line `backend`.
+
+With `nftables`, the daemon runs a preflight check before it writes a rule. The check runs
+`nft --version`, and then `nft -c -f -` on the text of the table. The option `-c` checks the
+text against the kernel and changes nothing. The check fails when `nft` is absent, when its
+version is older than the minimum, or when the kernel refuses the text. The daemon then
+refuses to start, and the message names the cause. The daemon never falls back to
+`iptables`. See [Requirements](../get-started/requirements.md) for the minimum versions.
+
+The nftables writer is in progress. A daemon that holds `firewall_backend: nftables` stops
+after the preflight check, until the writer ships.
 
 ## The route table
 

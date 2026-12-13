@@ -252,6 +252,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	if cfg, err := config.LoadConfig(s.reconciler.ConfigPath()); err == nil {
 		status := AccessStatus{
 			Mode:         cfg.AccessMode(),
+			Backend:      s.reconciler.FirewallBackend(),
 			JumpPosition: s.reconciler.AccessJumpPosition(access.ParentForward),
 		}
 		if cfg.Access != nil {

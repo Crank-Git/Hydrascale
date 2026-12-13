@@ -43,6 +43,8 @@ type AccessStatus struct {
 	Mode         string `json:"mode"`
 	Rules        int    `json:"rules"`
 	JumpPosition int    `json:"jump_position"`
+	// Backend is the firewall backend that the daemon read at start: iptables or nftables.
+	Backend string `json:"backend"`
 }
 
 // AccessNode is one endpoint of the local rule model. Kind holds tailnet, host, or

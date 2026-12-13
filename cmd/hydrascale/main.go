@@ -21,6 +21,7 @@ import (
 	"hydrascale/internal/config"
 	"hydrascale/internal/daemon"
 	"hydrascale/internal/dns"
+	"hydrascale/internal/execx"
 	"hydrascale/internal/hostaccess"
 	"hydrascale/internal/namespaces"
 	"hydrascale/internal/reconciler"
@@ -537,6 +538,12 @@ func serveCmd() *cobra.Command {
 				return fmt.Errorf("failed to load config: %w", err)
 			}
 
+			// The preflight check of the nftables backend runs before any other work, so a
+			// refused start leaves no listener and no namespace behind.
+			if err := checkFirewallBackend(cmd.Context(), cfg, execx.OSRunner{}); err != nil {
+				return err
+			}
+
 			// The daemon starts when the secrets file is absent or unreadable. Upstream
 			// policy control is then unavailable. The message names the reason and it
 			// never holds a credential value. See FR-fix-17.
@@ -589,14 +596,21 @@ func serveCmd() *cobra.Command {
 				}
 			}
 
+			// Both managers and the reconciler read the backend once, here. A change of the
+			// key takes effect at the next start.
+			nsManager := namespaces.NewRealManager()
+			nsManager.FirewallBackend = cfg.EffectiveFirewallBackend()
+			dmManager := daemon.NewRealManager()
+			dmManager.FirewallBackend = cfg.EffectiveFirewallBackend()
 			r := reconciler.New(
 				configPath(),
-				namespaces.NewRealManager(),
-				daemon.NewRealManager(),
+				nsManager,
+				dmManager,
 				routing.NewRealManager(),
 				interval,
 				ha,
 				cfg.InfraSubnet,
+				reconciler.WithFirewallBackend(cfg.EffectiveFirewallBackend()),
 			)
 
 			// Set up JSON event logging if configured

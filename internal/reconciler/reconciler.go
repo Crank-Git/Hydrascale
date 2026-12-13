@@ -109,6 +109,9 @@ type Event struct {
 
 // Reconciler drives actual state toward desired state.
 type Reconciler struct {
+	// firewallBackend holds the value of the key firewall_backend that the daemon read at
+	// start. An empty value means iptables.
+	firewallBackend string
 	// notAuthenticated holds the last tailnet.not_authenticated message of each tailnet.
 	notAuthenticated map[string]string
 	// forwardingFailure holds the error text of the last failed net.ipv4.ip_forward write.
@@ -375,7 +378,10 @@ func (r *Reconciler) SetChainWriter(w ChainWriter) {
 }
 
 // New creates a new Reconciler with the given dependencies.
-func New(configPath string, ns namespaces.Manager, dm daemon.Manager, rt routing.Manager, interval time.Duration, ha *hostaccess.Manager, infraSubnet string) *Reconciler {
+//
+// An Option changes one setting. The daemon passes WithFirewallBackend from the key
+// firewall_backend, and a test that passes no Option gets the iptables backend.
+func New(configPath string, ns namespaces.Manager, dm daemon.Manager, rt routing.Manager, interval time.Duration, ha *hostaccess.Manager, infraSubnet string, opts ...Option) *Reconciler {
 	if infraSubnet == "" {
 		infraSubnet = "10.200.0.0/16"
 	}
@@ -400,6 +406,9 @@ func New(configPath string, ns namespaces.Manager, dm daemon.Manager, rt routing
 		teardownHostAccess: namespaces.TeardownHostAccess,
 		setupHostAccess:    namespaces.SetupHostAccess,
 		hostFile:           dns.NewHostFileMonitor(dns.DefaultHostResolvConf),
+	}
+	for _, opt := range opts {
+		opt(r)
 	}
 	if reaper, ok := ns.(StaleRuleReaper); ok {
 		r.reaper = reaper

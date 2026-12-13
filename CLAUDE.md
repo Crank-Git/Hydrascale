@@ -91,10 +91,16 @@ call is untestable and it is rejected in review.
 
 ### Firewall
 
-The `nftables` backend and the key `firewall_backend` are planned (#490,
-`docs/specs/features/19-nftables-backend.md`). Today the daemon uses `iptables` only, and
-no code reads `firewall_backend`. When the plan ships, the key selects one of two
-backends. The values are `iptables` and `nftables`, and the default is `iptables`.
+The daemon has two firewall backends (#490, `docs/specs/features/19-nftables-backend.md`).
+The key `firewall_backend` selects one. The values are `iptables` and `nftables`, and the
+default is `iptables`. The loader rejects any other value. The daemon reads the key once at
+start, and a change takes effect at a restart. `GET /api/status` reports the value in
+`access.backend`.
+
+With `nftables`, the daemon runs a preflight check before it writes a rule. The check runs
+`nft --version` and `nft -c -f -`, and a failure stops the start with a message. The daemon
+never falls back to `iptables`. The nftables writer is in progress (#516 to #521). Until
+#516 merges, `hydrascale serve` stops with an error after the preflight check passes.
 
 **The `iptables` backend.** The daemon owns the chains `HYDRASCALE-FWD` and
 `HYDRASCALE-OUT`, and one jump rule into each of `FORWARD` and `INPUT`. It writes no other
@@ -104,7 +110,7 @@ position 1 after the daemon starts. The reconciler therefore reads the position 
 tick, records the event `access.jump_displaced` when the position changes, and writes the
 jump rule again when the parent chain holds none. It moves no rule of the operator.
 
-**The planned `nftables` backend.** The daemon will own the table `inet hydrascale` on the host and in
+**The `nftables` backend (in progress until #521).** The daemon will own the table `inet hydrascale` on the host and in
 each namespace, and it changes no other table. It writes the table with `nft -f` in one
 transaction and reads it back with `nft -j list table`. The filter chains have the priority
 `-10`, so they run before the filter chains of Docker and of `iptables-nft`. An `accept` in

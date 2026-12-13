@@ -1076,7 +1076,7 @@ fix.
 | Epic 15: Agent skills refresh | #427 | #434 #435 #436 #437 #438 | `features/16-agent-skills-refresh.md` |
 | Epic 16: Published ports | #462 | #463 #464 #465 #466 | `features/17-published-ports.md` |
 | Epic 17: Tailscale services | none | none | `features/18-tailscale-services.md` |
-| Epic 18: The native nftables backend | #490 | planned: sub-issues A to G, not yet filed | `features/19-nftables-backend.md` |
+| Epic 18: The native nftables backend | #490 | #515 #516 #517 #518 #519 #520 #521 | `features/19-nftables-backend.md` |
 
 Epics 11 to 13 were filed on 2026-08-23, after the `/spec-update` round that added version
 1.1 was approved.
