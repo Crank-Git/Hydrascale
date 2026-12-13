@@ -163,10 +163,22 @@ func newReconciler() *reconciler.Reconciler {
 	if err != nil {
 		log.Fatalf("failed to load config: %v", err)
 	}
+	r, _, _ := buildReconciler(cfg, cfg.InfraSubnet, 10*time.Second, nil)
+	return r
+}
+
+// buildReconciler returns the Reconciler and the two managers that every command builds.
+// It reads the key firewall_backend once and gives the value to the managers and to the
+// Reconciler, so that apply, remove, init and serve write the rules of one backend.
+func buildReconciler(cfg *config.Config, infraSubnet string, interval time.Duration, ha *hostaccess.Manager) (*reconciler.Reconciler, *namespaces.RealManager, *daemon.RealManager) {
+	backend := cfg.EffectiveFirewallBackend()
 	ns := namespaces.NewRealManager()
+	ns.FirewallBackend = backend
 	dm := daemon.NewRealManager()
-	rt := routing.NewRealManager()
-	return reconciler.New(configPath(), ns, dm, rt, 10*time.Second, nil, cfg.InfraSubnet)
+	dm.FirewallBackend = backend
+	r := reconciler.New(configPath(), ns, dm, routing.NewRealManager(), interval, ha, infraSubnet,
+		reconciler.WithFirewallBackend(backend))
+	return r, ns, dm
 }
 
 // --- Declarative commands ---
@@ -598,20 +610,7 @@ func serveCmd() *cobra.Command {
 
 			// Both managers and the reconciler read the backend once, here. A change of the
 			// key takes effect at the next start.
-			nsManager := namespaces.NewRealManager()
-			nsManager.FirewallBackend = cfg.EffectiveFirewallBackend()
-			dmManager := daemon.NewRealManager()
-			dmManager.FirewallBackend = cfg.EffectiveFirewallBackend()
-			r := reconciler.New(
-				configPath(),
-				nsManager,
-				dmManager,
-				routing.NewRealManager(),
-				interval,
-				ha,
-				cfg.InfraSubnet,
-				reconciler.WithFirewallBackend(cfg.EffectiveFirewallBackend()),
-			)
+			r, _, dmManager := buildReconciler(cfg, cfg.InfraSubnet, interval, ha)
 			dmManager.OnEvent = r.RecordEvent
 
 			// Set up JSON event logging if configured
