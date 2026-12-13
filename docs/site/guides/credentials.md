@@ -59,6 +59,25 @@ If the move fails, the daemon keeps the configuration file unchanged. It records
 `config.auth_key_move_failed` and writes the error to the standard error stream. The keys
 stay in the configuration file, and the daemon still reads them.
 
+## Remove a tailnet
+
+When you remove a tailnet, the daemon deletes the whole entry of that tailnet from the
+secrets file. The entry holds the auth key, the OAuth client, and the Headscale API key.
+The daemon deletes the entry after it saves the configuration file. The entries of the
+other tailnets and the mode `0600` do not change. An absent file or an absent entry is not
+an error. The daemon records the event `secrets.entry_removed` with the tailnet
+identifier and never a credential.
+
+If the delete fails, the daemon records the event `secrets.entry_remove_failed` and
+returns the error. The removal of the namespace still runs. Remove the entry by hand
+after you correct the cause.
+
+The daemon does not delete an auth key that the environment variable
+`HYDRASCALE_AUTHKEY_<ID>` holds. Unset the variable yourself.
+
+The command `hydrascale uninstall` does not change. Without `--purge` it keeps
+`/etc/hydrascale`, and with `--purge` it removes the directory.
+
 ## A Tailscale credential
 
 The daemon authenticates to the Tailscale API with an OAuth client. Create the client in

@@ -131,6 +131,24 @@ func migrateAuthKeys(cfgPath string, record func(eventType, tailnetID, message s
 	return nil
 }
 
+// removeSecretsEntry deletes the secrets entry of a removed tailnet. It calls record once,
+// with the tailnet ID and never a credential, and it writes one line to out on success.
+// A failure does not stop the caller from removing the namespace: the caller returns the
+// error after it.
+func removeSecretsEntry(path, id string, record func(eventType, tailnetID, message string), out io.Writer) error {
+	removed, err := secrets.RemoveTailnet(path, id)
+	if err != nil {
+		err = fmt.Errorf("failed to remove the secrets entry of tailnet %s: %w", id, err)
+		record("secrets.entry_remove_failed", id, err.Error())
+		return err
+	}
+	if removed {
+		record("secrets.entry_removed", id, "the secrets entry of the tailnet is removed")
+		fmt.Fprintf(out, "Removed the secrets entry of tailnet %s\n", id)
+	}
+	return nil
+}
+
 func loadConfig() (*config.Config, error) {
 	path := configPath()
 	if _, err := os.Stat(path); os.IsNotExist(err) {
@@ -435,7 +453,11 @@ func removeCmd() *cobra.Command {
 
 			fmt.Printf("Removed tailnet %s from config. Reconciling...\n", tailnetID)
 			r := newReconciler()
-			return r.Reconcile()
+			secretsErr := removeSecretsEntry(cfg.SecretsFile, tailnetID, r.RecordEvent, os.Stdout)
+			if err := r.Reconcile(); err != nil {
+				return err
+			}
+			return secretsErr
 		},
 	}
 }

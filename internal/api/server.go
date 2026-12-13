@@ -532,7 +532,30 @@ func (s *Server) handleTailnetRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.writeReconcileResponse(w, s.reconciler.Reconcile())
+	// The delete of the secrets entry follows the save of the configuration. A failure
+	// never stops the removal of the namespace, and the response reports it.
+	secretsErr := s.removeSecretsEntry(cfg.SecretsFile, req.ID)
+
+	err = s.reconciler.Reconcile()
+	if err == nil && secretsErr != nil {
+		err = secretsErr
+	}
+	s.writeReconcileResponse(w, err)
+}
+
+// removeSecretsEntry deletes the secrets entry of tailnet id and records one event: the
+// removal, or the failure. The event holds the tailnet identifier and no credential.
+func (s *Server) removeSecretsEntry(path, id string) error {
+	removed, err := secrets.RemoveTailnet(path, id)
+	if err != nil {
+		err = fmt.Errorf("failed to remove the secrets entry of tailnet %s: %w", id, err)
+		s.reconciler.RecordEvent(EventSecretsEntryRemoveFailed, id, err.Error())
+		return err
+	}
+	if removed {
+		s.reconciler.RecordEvent(EventSecretsEntryRemoved, id, "the secrets entry of the tailnet is removed")
+	}
+	return nil
 }
 
 func (s *Server) handleTailnetConnect(w http.ResponseWriter, r *http.Request) {

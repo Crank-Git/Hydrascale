@@ -84,7 +84,7 @@ reconciler:
 | `route_table` | absent | The routing table that holds every route that the daemon writes on the host. See [The route table](#the-route-table). |
 | `ipv6` | `false` | Lets the daemon set `net.ipv6.conf.all.forwarding` on a kernel older than Linux 6.17. A newer kernel holds `force_forwarding`, and it gets the IPv6 path of each namespace without this key. |
 | `socket_group` | empty | The Unix group that reaches the control socket. An empty value keeps the socket root only. See [Remote access](../operations/remote-access.md). |
-| `secrets_file` | `/etc/hydrascale/secrets.yaml` | The root-only file that holds a credential per tailnet. The file needs the mode `0600` and the owner root. |
+| `secrets_file` | `/etc/hydrascale/secrets.yaml` | The root-only file that holds a credential per tailnet. The file needs the mode `0600` and the owner root. The removal of a tailnet deletes the entry of that tailnet from the file. |
 | `probe_target` | `1.1.1.1` | The address that each namespace sends one packet to, so that the status answer reports measured reachability. Declare an IP address. The daemon refuses a name. |
 | `event_log` | absent | The path of a file that receives each event as one JSON line. See [Events](events.md). |
 | `tailnets` | empty | The tailnets that the daemon manages. See [Tailnets](#tailnets). |

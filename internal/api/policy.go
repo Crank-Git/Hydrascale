@@ -25,6 +25,16 @@ const (
 // EventPolicyPushed is the event kind of a policy write. See FR-policy-20.
 const EventPolicyPushed = "policy.pushed"
 
+// The two event kinds of the delete of a secrets entry at the removal of a tailnet. See
+// issue #523.
+const (
+	// EventSecretsEntryRemoved states that the daemon deleted the secrets entry of a
+	// removed tailnet.
+	EventSecretsEntryRemoved = "secrets.entry_removed"
+	// EventSecretsEntryRemoveFailed states that the daemon could not delete that entry.
+	EventSecretsEntryRemoveFailed = "secrets.entry_remove_failed"
+)
+
 // The three credential states that one row of GET /api/policy carries. See issue #276.
 const (
 	// CredentialAbsent states that the tailnet holds no credential.

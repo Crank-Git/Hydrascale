@@ -61,6 +61,8 @@ control server, the namespace, and the addresses.
 | `access.namespace_forwarding` | The value of `net.ipv4.ip_forward` in a namespace differs from the value that the configuration requires. A tailnet with host access requires `1`, and another tailnet requires `0`. |
 | `config.auth_key_moved` | The daemon moves the `auth_key` of a tailnet from the configuration file into the secrets file at start. The event holds the tailnet identifier and never the key. |
 | `config.auth_key_move_failed` | The move of the auth keys fails. The configuration file stays unchanged, and the message states the reason. |
+| `secrets.entry_removed` | The removal of a tailnet deletes the entry of that tailnet from the secrets file. The event holds the tailnet identifier and never a credential. |
+| `secrets.entry_remove_failed` | The delete of that entry fails. The removal of the namespace still runs, and the message states the reason. |
 | `auth_key.unreadable` | The daemon cannot read the secrets file while it looks for the auth key of a new tailnet. The message states the reason and never a key. |
 | `rules.reaped` | The daemon removes the rules of a namespace that no longer exists, or the forward rules that version 0.9 wrote. The message states the count. |
 

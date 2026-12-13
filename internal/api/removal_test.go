@@ -322,3 +322,122 @@ func TestTailnetAddRemovesTheStoredKeyWhenTheConfigurationSaveFails(t *testing.T
 		t.Errorf("the configuration file changed")
 	}
 }
+
+// removalFixture returns a configuration of the tailnets alpha and beta, and a secrets
+// file that holds an entry for each. The first return value is the configuration path.
+func removalFixture(t *testing.T, alphaKey, betaKey string) (cfgPath, secretsPath string) {
+	t.Helper()
+	cfgPath = writeTestConfig(t, "alpha", "beta")
+	cfg, err := config.LoadConfig(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secretsPath = cfg.SecretsFile
+	store := &secrets.Store{Tailnets: map[string]secrets.Tailnet{
+		"alpha": {AuthKey: alphaKey, HeadscaleAPIKey: alphaKey},
+		"beta":  {AuthKey: betaKey},
+	}}
+	if err := secrets.Save(secretsPath, store); err != nil {
+		t.Fatal(err)
+	}
+	return cfgPath, secretsPath
+}
+
+func TestTailnetRemoveDeletesOnlyTheSecretsEntryOfTheRemovedTailnet(t *testing.T) {
+	const alphaKey = "tskey-auth-kAlphaNotReal-111111"
+	const betaKey = "tskey-auth-kBetaNotReal-222222"
+	cfgPath, secretsPath := removalFixture(t, alphaKey, betaKey)
+	rec := newTestReconciler(cfgPath)
+	_, client, cleanup := startTestServer(t, rec)
+	defer cleanup()
+
+	status, payload := callAccess(t, client, http.MethodPost, "/api/tailnet/remove", `{"id":"alpha"}`)
+	if status != http.StatusOK {
+		t.Fatalf("remove returns %d and the body %s", status, payload)
+	}
+
+	store, err := secrets.Load(secretsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(store.Tailnets) != 1 || store.Tailnets["beta"].AuthKey != betaKey {
+		t.Errorf("the secrets file holds %d entries, want only beta", len(store.Tailnets))
+	}
+	info, err := os.Stat(secretsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0600 {
+		t.Errorf("the mode is %04o, want 0600", info.Mode().Perm())
+	}
+	var found bool
+	for _, ev := range rec.Events() {
+		if ev.Type == EventSecretsEntryRemoved && ev.TailnetID == "alpha" {
+			found = true
+		}
+		if strings.Contains(ev.Message, alphaKey) || strings.Contains(ev.Message, betaKey) {
+			t.Errorf("the event %s holds a secret value", ev.Type)
+		}
+	}
+	if !found {
+		t.Error("the daemon records no secrets.entry_removed event for alpha")
+	}
+	if strings.Contains(string(payload), alphaKey) || strings.Contains(string(payload), betaKey) {
+		t.Errorf("the response holds a secret value: %s", payload)
+	}
+}
+
+func TestTailnetRemoveAcceptsATailnetThatHasNoSecretsEntry(t *testing.T) {
+	cfgPath := writeTestConfig(t, "alpha")
+	rec := newTestReconciler(cfgPath)
+	_, client, cleanup := startTestServer(t, rec)
+	defer cleanup()
+
+	_, payload := callAccess(t, client, http.MethodPost, "/api/tailnet/remove", `{"id":"alpha"}`)
+	var resp struct {
+		OK bool `json:"ok"`
+	}
+	if err := json.Unmarshal(payload, &resp); err != nil || !resp.OK {
+		t.Errorf("the response is %s, want ok true (%v)", payload, err)
+	}
+	for _, ev := range rec.Events() {
+		if strings.HasPrefix(ev.Type, "secrets.") {
+			t.Errorf("the daemon records %s for an absent entry", ev.Type)
+		}
+	}
+}
+
+func TestTailnetRemoveRecordsAnErrorEventAndStillRemovesTheNamespaceWhenTheSecretsWriteFails(t *testing.T) {
+	cfgPath := writeTestConfig(t, "alpha")
+	cfg, err := config.LoadConfig(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A directory at the secrets path makes the delete fail.
+	if err := os.Mkdir(cfg.SecretsFile, 0700); err != nil {
+		t.Fatal(err)
+	}
+	ns := newMockNS()
+	ns.namespaces[ns.GetName("alpha")] = true
+	rec := reconciler.New(cfgPath, ns, newMockDaemon(), &mockRouting{}, 1*time.Second, nil, "10.200.0.0/16")
+	_, client, cleanup := startTestServer(t, rec)
+	defer cleanup()
+
+	_, payload := callAccess(t, client, http.MethodPost, "/api/tailnet/remove", `{"id":"alpha"}`)
+
+	var failed bool
+	for _, ev := range rec.Events() {
+		if ev.Type == EventSecretsEntryRemoveFailed && ev.TailnetID == "alpha" {
+			failed = true
+		}
+	}
+	if !failed {
+		t.Errorf("the daemon records no %s event", EventSecretsEntryRemoveFailed)
+	}
+	if left, _ := ns.List(); len(left) != 0 {
+		t.Errorf("the namespace removal did not run: %v", left)
+	}
+	if !strings.Contains(string(payload), "secrets") {
+		t.Errorf("the response does not report the failure: %s", payload)
+	}
+}
