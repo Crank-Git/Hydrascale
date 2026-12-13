@@ -2913,6 +2913,15 @@ test("ruleEntryWithPorts keeps the wildcard ip of a grants entry the operator cl
   assert.deepEqual(next, { src: ["a"], dst: ["b"], ip: ["*"] });
 });
 
+test("ruleEntryWithPorts writes one port in each ip entry of a grants entry, as Headscale 0.30 requires", () => {
+  const row = { section: "grants", entry: { src: ["a"], dst: ["b"] } };
+
+  const next = ruleEntryWithPorts(row, ["tcp/80", "tcp/443", "tcp/8000-8100"]);
+
+  assert.deepEqual(next.ip, ["tcp:80", "tcp:443", "tcp:8000-8100"]);
+  assert.ok(next.ip.every((one) => !one.includes(",")));
+});
+
 test("ruleEntryWithPorts replaces the wildcard ip of a grants entry with the ports the operator types", () => {
   const row = { section: "grants", entry: { src: ["a"], dst: ["b"], ip: ["*"] } };
 

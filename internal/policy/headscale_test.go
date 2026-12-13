@@ -62,7 +62,7 @@ const headscaleFileModeBody = `{"code":2,"message":"update is disabled for modes
 func TestHeadscaleWrite_returns_a_distinct_error_for_the_file_policy_mode(t *testing.T) {
 	client, _ := headscaleServer(t, http.StatusInternalServerError, headscaleFileModeBody)
 
-	err := client.Write(context.Background(), headscaleTestDocument)
+	_, err := client.Write(context.Background(), headscaleTestDocument, "")
 	if !errors.Is(err, ErrHeadscaleFileMode) {
 		t.Fatalf("Write returned %v, want ErrHeadscaleFileMode", err)
 	}
@@ -82,11 +82,11 @@ const headscaleNoStoredPolicyBody = `{"code":2,"message":"loading ACL from datab
 func TestHeadscaleRead_reports_an_empty_database_policy_as_no_policy_and_not_as_a_failure(t *testing.T) {
 	client, _ := headscaleServer(t, http.StatusInternalServerError, headscaleNoStoredPolicyBody)
 
-	document, err := client.Read(context.Background())
+	read, err := client.Read(context.Background())
 	if err != nil {
 		t.Fatalf("Read returned %v, want no error for a control server that holds no policy", err)
 	}
-	if document != "" {
+	if document := read.Text; document != "" {
 		t.Errorf("Read returned %q, want an empty document", document)
 	}
 }
@@ -98,7 +98,10 @@ func TestHeadscale_returns_a_distinct_error_for_a_control_server_with_no_policy_
 	}{
 		{"the read", func(c *HeadscaleClient) error { _, err := c.Read(context.Background()); return err }},
 		{"the check", func(c *HeadscaleClient) error { return c.Check(context.Background(), headscaleTestDocument) }},
-		{"the write", func(c *HeadscaleClient) error { return c.Write(context.Background(), headscaleTestDocument) }},
+		{"the write", func(c *HeadscaleClient) error {
+			_, err := c.Write(context.Background(), headscaleTestDocument, "")
+			return err
+		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -122,11 +125,11 @@ func TestHeadscaleRead_sends_the_api_key_and_returns_the_policy_document(t *test
 	}
 	client, got := headscaleServer(t, http.StatusOK, string(response))
 
-	document, err := client.Read(context.Background())
+	read, err := client.Read(context.Background())
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
-	if document != headscaleTestDocument {
+	if document := read.Text; document != headscaleTestDocument {
 		t.Errorf("Read returned %q, want %q", document, headscaleTestDocument)
 	}
 	if got.method != http.MethodGet {
@@ -189,7 +192,7 @@ func TestHeadscaleWrite_puts_the_document_to_the_policy_route(t *testing.T) {
 	}
 	client, got := headscaleServer(t, http.StatusOK, string(response))
 
-	if err := client.Write(context.Background(), headscaleTestDocument); err != nil {
+	if _, err := client.Write(context.Background(), headscaleTestDocument, ""); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
 	if got.method != http.MethodPut {
@@ -257,7 +260,7 @@ func TestNoLogLineHoldsTheHeadscaleAPIKey(t *testing.T) {
 		client, _ := headscaleServer(t, tc.status, tc.response)
 		_, readErr := client.Read(context.Background())
 		checkErr := client.Check(context.Background(), headscaleTestDocument)
-		writeErr := client.Write(context.Background(), headscaleTestDocument)
+		_, writeErr := client.Write(context.Background(), headscaleTestDocument, "")
 		for _, err := range []error{readErr, checkErr, writeErr} {
 			if err != nil && strings.Contains(err.Error(), headscaleTestAPIKey) {
 				t.Errorf("%s: the error holds the API key: %v", tc.name, err)
