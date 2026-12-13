@@ -183,6 +183,17 @@ func (r *Reconciler) reportForeignDrops() {
 
 	drops := access.FindForeignDrops(rs)
 	description := access.DescribeForeignDrops(drops)
+	// The hook of ts-input matters only while a namespace sends replies to the host.
+	var hooks []access.TailscaleHook
+	if r.hostAccessOn() {
+		hooks = access.FindTailscaleInputHooks(rs)
+		if len(hooks) > 0 {
+			if description != "" {
+				description += "; "
+			}
+			description += access.DescribeTailscaleHooks(hooks)
+		}
+	}
 
 	r.mu.Lock()
 	r.foreignReadError = ""
@@ -192,11 +203,35 @@ func (r *Reconciler) reportForeignDrops() {
 	if !changed {
 		return
 	}
-	if len(drops) == 0 {
+	if description == "" {
 		r.emit("access.foreign_drop", "", "no foreign drop remains")
 		return
 	}
-	r.emit("access.foreign_drop", "", fmt.Sprintf(
-		"another program drops forwarded or input traffic that no rule accepts: %s; to remove the drop, %s",
-		description, access.ForeignDropRemedies))
+	var parts []string
+	if len(drops) > 0 {
+		parts = append(parts, fmt.Sprintf(
+			"another program drops forwarded or input traffic that no rule accepts: %s; to remove the drop, %s",
+			access.DescribeForeignDrops(drops), access.ForeignDropRemedies))
+	}
+	if len(hooks) > 0 {
+		parts = append(parts, fmt.Sprintf(
+			"the host tailscaled drops the replies that a namespace sends to the host: %s; to remove the drop, %s",
+			access.DescribeTailscaleHooks(hooks), access.TailscaleHookRemedies))
+	}
+	r.emit("access.foreign_drop", "", strings.Join(parts, ". "))
+}
+
+// hostAccessOn reports whether at least one tailnet of the configuration file has host
+// access. It returns false when the file does not load, because the tick records that error.
+func (r *Reconciler) hostAccessOn() bool {
+	cfg, err := config.LoadConfig(r.configPath)
+	if err != nil {
+		return false
+	}
+	for _, tn := range cfg.Tailnets {
+		if cfg.TailnetHostAccess(tn.ID) {
+			return true
+		}
+	}
+	return false
 }

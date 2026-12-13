@@ -79,6 +79,22 @@ that the policy `drop` of `ip filter FORWARD` drops tailnet traffic even when
   event `access.foreign_drop` reports it, and its message names the remedies.
 - The daemon writes no rule outside its own table.
 
+The test host check of #517 measured a second case of the same cause. A host that runs its
+own `tailscaled` in the netfilter mode `on` has a base chain `ip filter INPUT` that jumps to
+the chain `ts-input`. The rule `ip saddr 100.64.0.0/10 iifname != "tailscale0" drop` of that
+chain drops the reply that a namespace sends to the host, even when `inet hydrascale`
+accepts it. The operator answered "Refuse + guide", the same as for the Docker case:
+
+- With the backend `nftables` and host access on for at least one tailnet, the daemon
+  refuses to start while a base chain on the hook `input` in another table jumps to the
+  chain `ts-input`. The message names the chain and two remedies: run
+  `tailscale set --netfilter-mode=nodivert` on the host `tailscaled`, or set
+  `firewall_backend: iptables` in Hydrascale.
+- With host access off for every tailnet, the daemon starts, because a replies never reach
+  the host.
+- After the start, a new hook of `ts-input` does not stop the daemon. The event
+  `access.foreign_drop` reports it with the remedies. The decision adds no new event.
+
 ## User stories
 
 - As an operator of a host with no `iptables` userspace tools, I want the daemon to write
@@ -279,6 +295,17 @@ that the policy `drop` of `ip filter FORWARD` drops tailnet traffic even when
   does not stop the start. The check writes no rule.
 - **FR-nft-72** — The message of the event `access.foreign_drop` names the same two
   remedies as FR-nft-71.
+- **FR-nft-73** — With the backend `nftables` and host access on for at least one tailnet,
+  `hydrascale serve` and `hydrascale init` refuse to start while a base chain on the hook
+  `input` in a table other than `inet hydrascale` has a rule that jumps or goes to the chain
+  `ts-input`. The message names the family, the table, and the chain of the hook. It also
+  names two remedies: run `tailscale set --netfilter-mode=nodivert` on the host
+  `tailscaled`, or set `firewall_backend: iptables` in Hydrascale. A table that holds the
+  chain `ts-input` and no such jump does not stop the start. A start with host access off
+  for every tailnet does not stop either.
+- **FR-nft-74** — The event `access.foreign_drop` also reports a hook of `ts-input` when
+  host access is on for at least one tailnet. The message names the hook and the two
+  remedies of FR-nft-73. The event does not stop the daemon.
 - **FR-nft-47** — The daemon changes no table, no chain, and no rule of another program. It
   does not remove the leftover jump `-A FORWARD -j DOCKER-USER` and it does not change a
   policy of `iptables`.
@@ -448,6 +475,10 @@ At start, the daemon reads the same ruleset once before it writes a rule (FR-nft
    `access.foreign_drop`.
 5. After the start, a new foreign drop on the hook `forward` does not stop the daemon. The
    daemon records `access.foreign_drop` with the remedies.
+6. With host access on, a base chain on the hook `input` that jumps to `ts-input` also
+   refuses the start (FR-nft-73). The remedies are `tailscale set --netfilter-mode=nodivert`
+   and `firewall_backend: iptables`. After the start, a new such hook records
+   `access.foreign_drop`.
 
 ### Flow 3: The operator changes back to iptables
 
@@ -538,6 +569,8 @@ attribute. The compiler fixes the final text, and a test asserts it.
 | The daemon table exists and another program deleted it. | The next read finds no table or a changed fingerprint, and the daemon writes the table again. |
 | Another program flushes the whole ruleset. | The same as above, and the daemon records `access.applied`. |
 | Docker runs with the `iptables` backend and a stale `FORWARD` policy `DROP`. | At start, the daemon refuses with the message of FR-nft-71. After the start, the table `ip filter` drops and the daemon records `access.foreign_drop` with the remedies. |
+| The host `tailscaled` runs in the netfilter mode `on`, and host access is on for a tailnet. | At start, the daemon refuses with the message of FR-nft-73. After the start, the daemon records `access.foreign_drop` with the remedies. |
+| The host `tailscaled` runs in the mode `nodivert`, or every tailnet has host access off. | The daemon starts. The chain `ts-input` has no jump from a base chain, or no reply reaches the host. |
 | Another table holds a base chain on the hook `input` with the policy `drop`. | The daemon starts and records `access.foreign_drop` on the first tick. |
 | The start cannot read `nft -j list ruleset`. | The daemon refuses to start with the output of `nft`, because it cannot state that no table drops tailnet traffic. |
 | Docker runs with the `nftables` backend. | `ip docker-bridges` holds its own chains, and the foreign drop event names it when it has the policy `drop`. The tailnet traffic of the test host works, as issue #494 measured for the `iptables` backend. |
@@ -566,6 +599,9 @@ attribute. The compiler fixes the final text, and a test asserts it.
   start with the message of FR-nft-71, and that the policy `accept` and a drop on the hook
   `input` do not. A second test asserts that the message of `access.foreign_drop` names the
   remedies.
+- A test asserts that a hook of `ts-input` with host access on stops the start with the
+  message of FR-nft-73. Two tests assert that host access off, and a chain `ts-input` with
+  no jump, do not stop the start.
 - A test asserts that the daemon records `access.foreign_drop` for a table with a base
   chain on `forward` with the policy `drop`, and that it records no event on an unchanged
   tick.
@@ -653,7 +689,7 @@ cannot reach another, and `journalctl -k | grep hydrascale-would-deny` shows a l
 
 ### Sub-issue C: The NAT rules of the host and of the namespaces
 
-Covers FR-nft-34 to FR-nft-42, FR-nft-71, and FR-nft-72.
+Covers FR-nft-34 to FR-nft-42 and FR-nft-71 to FR-nft-74.
 
 Acceptance criteria:
 
@@ -666,6 +702,8 @@ Acceptance criteria:
   that names the table, the chain, and the two remedies. The policy `accept` and a drop on
   the hook `input` do not stop the start.
 - The message of `access.foreign_drop` names the remedies.
+- With host access on, a hook of `ts-input` stops the start with a message that names the
+  two remedies. Host access off, and the mode `nodivert`, do not stop the start.
 
 Test host check: all four cells. Check 3 passes through the published port, and check 4
 resolves a name through the DNS rules. Cell 3 refuses to start with the message. Cell 4

@@ -262,6 +262,22 @@ body.rv-open .layout { padding-right:21rem; }
 <li>The daemon writes no rule outside its own table.
 </li>
 </ul>
+<p>The test host check of #517 measured a second case of the same cause. A host that runs its own <code>tailscaled</code> in the netfilter mode <code>on</code> has a base chain <code>ip filter INPUT</code> that jumps to the chain <code>ts-input</code>. The rule <code>ip saddr 100.64.0.0/10 iifname != "tailscale0" drop</code> of that chain drops the reply that a namespace sends to the host, even when <code>inet hydrascale</code> accepts it. The operator answered "Refuse + guide", the same as for the Docker case:</p>
+<ul>
+<li>With the backend <code>nftables</code> and host access on for at least one tailnet, the daemon
+</li>
+</ul>
+<p>refuses to start while a base chain on the hook <code>input</code> in another table jumps to the chain <code>ts-input</code>. The message names the chain and two remedies: run <code>tailscale set --netfilter-mode=nodivert</code> on the host <code>tailscaled</code>, or set <code>firewall_backend: iptables</code> in Hydrascale.</p>
+<ul>
+<li>With host access off for every tailnet, the daemon starts, because a replies never reach
+</li>
+</ul>
+<p>the host.</p>
+<ul>
+<li>After the start, a new hook of <code>ts-input</code> does not stop the daemon. The event
+</li>
+</ul>
+<p><code>access.foreign_drop</code> reports it with the remedies. The decision adds no new event.</p>
 <h3 id="nftables-backend-user-stories">User stories</h3>
 <ul>
 <li>As an operator of a host with no <code>iptables</code> userspace tools, I want the daemon to write
@@ -554,6 +570,16 @@ body.rv-open .layout { padding-right:21rem; }
 </ul>
 <p>remedies as FR-nft-71.</p>
 <ul>
+<li><strong>FR-nft-73</strong> — With the backend <code>nftables</code> and host access on for at least one tailnet,
+</li>
+</ul>
+<p><code>hydrascale serve</code> and <code>hydrascale init</code> refuse to start while a base chain on the hook <code>input</code> in a table other than <code>inet hydrascale</code> has a rule that jumps or goes to the chain <code>ts-input</code>. The message names the family, the table, and the chain of the hook. It also names two remedies: run <code>tailscale set --netfilter-mode=nodivert</code> on the host <code>tailscaled</code>, or set <code>firewall_backend: iptables</code> in Hydrascale. A table that holds the chain <code>ts-input</code> and no such jump does not stop the start. A start with host access off for every tailnet does not stop either.</p>
+<ul>
+<li><strong>FR-nft-74</strong> — The event <code>access.foreign_drop</code> also reports a hook of <code>ts-input</code> when
+</li>
+</ul>
+<p>host access is on for at least one tailnet. The message names the hook and the two remedies of FR-nft-73. The event does not stop the daemon.</p>
+<ul>
 <li><strong>FR-nft-47</strong> — The daemon changes no table, no chain, and no rule of another program. It
 </li>
 </ul>
@@ -736,6 +762,11 @@ table ip6 mangle</code></pre>
 </li>
 </ol>
 <p>daemon records <code>access.foreign_drop</code> with the remedies.</p>
+<ol>
+<li>With host access on, a base chain on the hook <code>input</code> that jumps to <code>ts-input</code> also
+</li>
+</ol>
+<p>refuses the start (FR-nft-73). The remedies are <code>tailscale set --netfilter-mode=nodivert</code> and <code>firewall_backend: iptables</code>. After the start, a new such hook records <code>access.foreign_drop</code>.</p>
 <h4 id="nftables-backend-flow-3-the-operator-changes-back-to-iptables">Flow 3: The operator changes back to iptables</h4>
 <ol>
 <li>The operator sets <code>firewall_backend: iptables</code> and restarts the service.
@@ -832,6 +863,8 @@ table ip6 mangle</code></pre>
 <tr><td>The daemon table exists and another program deleted it.</td><td>The next read finds no table or a changed fingerprint, and the daemon writes the table again.</td></tr>
 <tr><td>Another program flushes the whole ruleset.</td><td>The same as above, and the daemon records <code>access.applied</code>.</td></tr>
 <tr><td>Docker runs with the <code>iptables</code> backend and a stale <code>FORWARD</code> policy <code>DROP</code>.</td><td>At start, the daemon refuses with the message of FR-nft-71. After the start, the table <code>ip filter</code> drops and the daemon records <code>access.foreign_drop</code> with the remedies.</td></tr>
+<tr><td>The host <code>tailscaled</code> runs in the netfilter mode <code>on</code>, and host access is on for a tailnet.</td><td>At start, the daemon refuses with the message of FR-nft-73. After the start, the daemon records <code>access.foreign_drop</code> with the remedies.</td></tr>
+<tr><td>The host <code>tailscaled</code> runs in the mode <code>nodivert</code>, or every tailnet has host access off.</td><td>The daemon starts. The chain <code>ts-input</code> has no jump from a base chain, or no reply reaches the host.</td></tr>
 <tr><td>Another table holds a base chain on the hook <code>input</code> with the policy <code>drop</code>.</td><td>The daemon starts and records <code>access.foreign_drop</code> on the first tick.</td></tr>
 <tr><td>The start cannot read <code>nft -j list ruleset</code>.</td><td>The daemon refuses to start with the output of <code>nft</code>, because it cannot state that no table drops tailnet traffic.</td></tr>
 <tr><td>Docker runs with the <code>nftables</code> backend.</td><td><code>ip docker-bridges</code> holds its own chains, and the foreign drop event names it when it has the policy <code>drop</code>. The tailnet traffic of the test host works, as issue #494 measured for the <code>iptables</code> backend.</td></tr>
@@ -875,6 +908,11 @@ table ip6 mangle</code></pre>
 </li>
 </ul>
 <p>start with the message of FR-nft-71, and that the policy <code>accept</code> and a drop on the hook <code>input</code> do not. A second test asserts that the message of <code>access.foreign_drop</code> names the remedies.</p>
+<ul>
+<li>A test asserts that a hook of <code>ts-input</code> with host access on stops the start with the
+</li>
+</ul>
+<p>message of FR-nft-73. Two tests assert that host access off, and a chain <code>ts-input</code> with no jump, do not stop the start.</p>
 <ul>
 <li>A test asserts that the daemon records <code>access.foreign_drop</code> for a table with a base
 </li>
@@ -976,7 +1014,7 @@ table ip6 mangle</code></pre>
 </ul>
 <p>Test host check: all four cells. In cell 3 and cell 4, check 5 shows that one namespace cannot reach another, and <code>journalctl -k | grep hydrascale-would-deny</code> shows a line in <code>observe</code>.</p>
 <h4 id="nftables-backend-sub-issue-c-the-nat-rules-of-the-host-and-of-the-namespaces">Sub-issue C: The NAT rules of the host and of the namespaces</h4>
-<p>Covers FR-nft-34 to FR-nft-42, FR-nft-71, and FR-nft-72.</p>
+<p>Covers FR-nft-34 to FR-nft-42 and FR-nft-71 to FR-nft-74.</p>
 <p>Acceptance criteria:</p>
 <ul>
 <li>The host table holds the masquerade rules, NAT66, and the listen forward rules.
@@ -997,7 +1035,10 @@ table ip6 mangle</code></pre>
 <ul>
 <li>The message of <code>access.foreign_drop</code> names the remedies.
 </li>
+<li>With host access on, a hook of <code>ts-input</code> stops the start with a message that names the
+</li>
 </ul>
+<p>two remedies. Host access off, and the mode <code>nodivert</code>, do not stop the start.</p>
 <p>Test host check: all four cells. Check 3 passes through the published port, and check 4 resolves a name through the DNS rules. Cell 3 refuses to start with the message. Cell 4 starts and passes checks 1 to 4, and the worker records any <code>ip filter FORWARD</code> policy <code>drop</code> that stays after the switch of Docker.</p>
 <h4 id="nftables-backend-sub-issue-d-the-foreign-drop-event">Sub-issue D: The foreign drop event</h4>
 <p>Covers FR-nft-43 to FR-nft-47.</p>

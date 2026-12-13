@@ -113,3 +113,47 @@ func TestTheRemediesNameBothWaysToRemoveTheDrop(t *testing.T) {
 		}
 	}
 }
+
+func tsInputRuleset(t *testing.T, jumpFrom string) nftables.Ruleset {
+	t.Helper()
+	raw := `{"nftables":[{"chain":{"family":"ip","table":"filter","name":"INPUT","type":"filter","hook":"input","prio":0,"policy":"accept"}},` +
+		`{"chain":{"family":"ip","table":"filter","name":"ts-input"}},` +
+		`{"chain":{"family":"ip","table":"filter","name":"FORWARD","type":"filter","hook":"forward","prio":0,"policy":"accept"}}`
+	if jumpFrom != "" {
+		raw += `,{"rule":{"family":"ip","table":"filter","chain":"` + jumpFrom + `","expr":[{"goto":{"target":"ts-input"}}]}}`
+	}
+	rs, err := nftables.Decode([]byte(raw + `]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rs
+}
+
+func TestFindTailscaleInputHooksFindsAJumpFromABaseChainOnTheInputHook(t *testing.T) {
+	got := FindTailscaleInputHooks(tsInputRuleset(t, "INPUT"))
+	if len(got) != 1 || got[0].Chain != "INPUT" {
+		t.Errorf("hooks = %v, want the chain INPUT", got)
+	}
+}
+
+func TestFindTailscaleInputHooksIgnoresAJumpFromAChainOnAnotherHook(t *testing.T) {
+	if got := FindTailscaleInputHooks(tsInputRuleset(t, "FORWARD")); len(got) != 0 {
+		t.Errorf("hooks = %v, want none", got)
+	}
+}
+
+func TestFindTailscaleInputHooksFindsNothingInTheModeNodivert(t *testing.T) {
+	if got := FindTailscaleInputHooks(tsInputRuleset(t, "")); len(got) != 0 {
+		t.Errorf("hooks = %v, want none", got)
+	}
+}
+
+func TestRefuseTailscaleInputHookNamesTheChainAndTheRemedies(t *testing.T) {
+	err := RefuseTailscaleInputHook(tsInputRuleset(t, "INPUT"), true)
+	if err == nil || !strings.Contains(err.Error(), "ts-input") || !strings.Contains(err.Error(), TailscaleHookRemedies) {
+		t.Errorf("error = %v, want the chain and the remedies", err)
+	}
+	if err := RefuseTailscaleInputHook(tsInputRuleset(t, "INPUT"), false); err != nil {
+		t.Errorf("error = %v, want nil without host access", err)
+	}
+}

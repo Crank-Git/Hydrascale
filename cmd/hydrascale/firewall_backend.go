@@ -23,19 +23,34 @@ func checkFirewallBackend(ctx context.Context, cfg *config.Config, r nftables.Ru
 	if err := nftables.Preflight(ctx, r); err != nil {
 		return fmt.Errorf("firewall_backend nftables: preflight check failed: %w", err)
 	}
-	return checkForeignForwardDrops(ctx, r)
+	return checkForeignForwardDrops(ctx, r, anyHostAccess(cfg))
+}
+
+// anyHostAccess reports whether at least one tailnet of cfg has host access.
+func anyHostAccess(cfg *config.Config) bool {
+	for _, tn := range cfg.Tailnets {
+		if cfg.TailnetHostAccess(tn.ID) {
+			return true
+		}
+	}
+	return false
 }
 
 // checkForeignForwardDrops reads the whole ruleset and returns an error that names each
-// foreign drop on the hook forward and the remedies. It changes nothing on the host.
+// foreign drop on the hook forward and the remedies. When hostAccess is true, it also
+// refuses a hook of the chain ts-input of the host tailscaled on the hook input. It changes
+// nothing on the host.
 // It returns an error when the read fails, because a start that cannot read the ruleset
 // cannot state that the host drops no tailnet traffic.
-func checkForeignForwardDrops(ctx context.Context, r nftables.Runner) error {
+func checkForeignForwardDrops(ctx context.Context, r nftables.Runner, hostAccess bool) error {
 	_, rs, err := nftables.ListRuleset(ctx, r)
 	if err != nil {
 		return fmt.Errorf("firewall_backend nftables: read the ruleset to find foreign drops: %w", err)
 	}
-	return access.RefuseForwardDrops(rs)
+	if err := access.RefuseForwardDrops(rs); err != nil {
+		return err
+	}
+	return access.RefuseTailscaleInputHook(rs, hostAccess)
 }
 
 // preflightPrograms returns the programs that hydrascale init looks up in PATH.
