@@ -138,3 +138,48 @@ func TestNeedsLoginWithWorkingForwardingNamesNoSysctl(t *testing.T) {
 		}
 	}
 }
+
+func TestAStartingTailnetWithFailedForwardingNamesTheSysctl(t *testing.T) {
+	cfgPath := writeAccessConfig(t, "", "alpha")
+	ns := newMockNS()
+	ns.namespaces["ns-alpha"] = true
+	ns.hostFwdErr = errors.New("permission denied")
+	dm := newMockDaemon()
+	dm.backendState = map[string]string{"alpha": "NoState"}
+	r := newTestReconciler(cfgPath, ns, dm, newMockRouting())
+	r.SetChainWriter(&fakeChainWriter{})
+
+	for i := 0; i < 3; i++ {
+		if err := r.Reconcile(); err != nil {
+			t.Fatalf("Reconcile: %v", err)
+		}
+	}
+	var found int
+	for _, e := range r.Events() {
+		if e.Type == "tailnet.starting" {
+			found++
+			if e.TailnetID != "alpha" || !strings.Contains(e.Message, "net.ipv4.ip_forward") {
+				t.Errorf("event %+v does not name the sysctl", e)
+			}
+		}
+	}
+	if found != 1 {
+		t.Errorf("recorded %d tailnet.starting events in 3 ticks, want 1", found)
+	}
+}
+
+func TestAStartingTailnetWithWorkingForwardingRecordsNoEvent(t *testing.T) {
+	cfgPath := writeAccessConfig(t, "", "alpha")
+	ns := newMockNS()
+	ns.namespaces["ns-alpha"] = true
+	dm := newMockDaemon()
+	dm.backendState = map[string]string{"alpha": "NoState"}
+	r := newTestReconciler(cfgPath, ns, dm, newMockRouting())
+	r.SetChainWriter(&fakeChainWriter{})
+	_ = r.Reconcile()
+	for _, e := range r.Events() {
+		if e.Type == "tailnet.starting" {
+			t.Errorf("recorded an event though the write worked: %+v", e)
+		}
+	}
+}

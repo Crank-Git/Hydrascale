@@ -805,3 +805,51 @@ func TestTheReconcilerRecordsAWriteFailedEventWhenHostForwardingFails(t *testing
 		t.Errorf("the Reconciler recorded %d access.write_failed events for the failure, want 1: %+v", failed, r.Events())
 	}
 }
+
+func TestTheReconcilerRecordsOneWriteFailedEventForFiveFailingTicks(t *testing.T) {
+	cfgPath := writeAccessConfig(t, "", "alpha")
+	ns := newMockNS()
+	ns.hostFwdErr = errors.New("read-only file system")
+	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r.SetChainWriter(&fakeChainWriter{})
+
+	for i := 0; i < 5; i++ {
+		if err := r.Reconcile(); err != nil {
+			t.Fatalf("Reconcile %d: %v", i, err)
+		}
+	}
+
+	var failed int
+	for _, e := range r.Events() {
+		if e.Type == "access.write_failed" && strings.Contains(e.Message, "read-only file system") {
+			failed++
+		}
+	}
+	if failed != 1 {
+		t.Errorf("the Reconciler recorded %d access.write_failed events in 5 ticks, want 1", failed)
+	}
+}
+
+func TestTheReconcilerRecordsAWriteFailedEventAgainAfterTheWriteRecovers(t *testing.T) {
+	cfgPath := writeAccessConfig(t, "", "alpha")
+	ns := newMockNS()
+	ns.hostFwdErr = errors.New("read-only file system")
+	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r.SetChainWriter(&fakeChainWriter{})
+
+	_ = r.Reconcile()
+	ns.hostFwdErr = nil
+	_ = r.Reconcile()
+	ns.hostFwdErr = errors.New("read-only file system")
+	_ = r.Reconcile()
+
+	var failed int
+	for _, e := range r.Events() {
+		if e.Type == "access.write_failed" {
+			failed++
+		}
+	}
+	if failed != 2 {
+		t.Errorf("the Reconciler recorded %d access.write_failed events, want 2", failed)
+	}
+}
