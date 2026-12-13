@@ -34,6 +34,10 @@ type Manager interface {
 // with an execx.Recorder and asserts the exact argument list.
 type RealManager struct {
 	Runner execx.Runner
+	// FirewallBackend holds the value of the key firewall_backend: "iptables" or
+	// "nftables". An empty value means "iptables". The field changes no behaviour yet; the
+	// nftables writer of issue #516 reads it.
+	FirewallBackend string
 }
 
 // NewRealManager returns a new RealManager that runs each command on the host.

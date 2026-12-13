@@ -209,6 +209,10 @@ type RealManager struct {
 	Runner   execx.Runner
 	Starter  execx.Starter
 	StateDir string
+	// FirewallBackend holds the value of the key firewall_backend: "iptables" or
+	// "nftables". An empty value means "iptables". The field changes no behaviour yet; the
+	// start of tailscaled reads it in issue #519.
+	FirewallBackend string
 }
 
 // NewRealManager returns a new RealManager that runs a command on the host.

@@ -3,7 +3,7 @@ id: nftables-backend
 feature: The native nftables backend — the daemon writes its firewall rules with nft
 epic: "Epic 18: The native nftables backend"
 status: planned
-issues: []
+issues: [515, 516, 517, 518, 519, 520, 521]
 mockups: []
 ---
 

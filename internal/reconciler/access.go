@@ -5,7 +5,27 @@ import (
 	"strings"
 
 	"hydrascale/internal/access"
+	"hydrascale/internal/config"
 )
+
+// Option changes one setting of a Reconciler at New.
+type Option func(*Reconciler)
+
+// WithFirewallBackend sets the firewall backend that the daemon reads from the key
+// firewall_backend at start. The Reconciler never reads the key again, so a change of the
+// key takes effect at a restart only.
+func WithFirewallBackend(backend string) Option {
+	return func(r *Reconciler) { r.firewallBackend = backend }
+}
+
+// FirewallBackend returns the firewall backend of this daemon: "iptables" or "nftables".
+// It returns "iptables" when New received no WithFirewallBackend option.
+func (r *Reconciler) FirewallBackend() string {
+	if r.firewallBackend == "" {
+		return config.BackendIptables
+	}
+	return r.firewallBackend
+}
 
 // InfraSubnet returns the subnet that holds every veth pair.
 // A caller needs the subnet to report the address of a namespace, because the address
