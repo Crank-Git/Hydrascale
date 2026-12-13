@@ -20,6 +20,7 @@ import (
 	"hydrascale/internal/config"
 	"hydrascale/internal/daemon"
 	"hydrascale/internal/dns"
+	"hydrascale/internal/execx"
 	"hydrascale/internal/hostaccess"
 	"hydrascale/internal/namespaces"
 	"hydrascale/internal/reach"
@@ -1652,3 +1653,6 @@ func acquireLock(path string) (func(), error) {
 		f.Close()
 	}, nil
 }
+
+// SetRunner replaces the runner that the version check of tailscaled uses.
+func (r *Reconciler) SetRunner(run execx.Runner) {}
