@@ -66,6 +66,19 @@ draft. Each answer is a decision:
 - The console shows the backend as one line in the access view, in addition to the status
   field `access.backend`.
 
+The operator decided this point on 2026-12-13, after the test host check of #516 measured
+that the policy `drop` of `ip filter FORWARD` drops tailnet traffic even when
+`inet hydrascale` accepts it. The operator answered "Refuse + guide":
+
+- With the backend `nftables`, the daemon refuses to start while another table holds a base
+  chain on the hook `forward` with the policy `drop`. The message names the table and the
+  chain, and it names the two remedies.
+- A drop on the hook `input` does not stop the start. The event `access.foreign_drop`
+  reports it.
+- After the start, a new foreign drop on the hook `forward` does not stop the daemon. The
+  event `access.foreign_drop` reports it, and its message names the remedies.
+- The daemon writes no rule outside its own table.
+
 ## User stories
 
 - As an operator of a host with no `iptables` userspace tools, I want the daemon to write
@@ -257,6 +270,15 @@ draft. Each answer is a decision:
 - **FR-nft-46** — With the backend `nftables`, the daemon never records
   `access.jump_displaced`, because the daemon table holds no jump rule. The field
   `access.jump_position` of `GET /api/status` is `null`.
+- **FR-nft-71** — With the backend `nftables`, `hydrascale serve` and `hydrascale init`
+  read the whole ruleset before they write a rule. If a base chain on the hook `forward` in
+  a table other than `inet hydrascale` has the policy `drop`, the command refuses to start.
+  The message names the family, the table, and the chain. It also names two remedies: set
+  the Docker key `firewall-backend` to `nftables` (or change the policy of the other
+  program), or set `firewall_backend: iptables` in Hydrascale. A drop on the hook `input`
+  does not stop the start. The check writes no rule.
+- **FR-nft-72** — The message of the event `access.foreign_drop` names the same two
+  remedies as FR-nft-71.
 - **FR-nft-47** — The daemon changes no table, no chain, and no rule of another program. It
   does not remove the leftover jump `-A FORWARD -j DOCKER-USER` and it does not change a
   policy of `iptables`.
@@ -412,9 +434,20 @@ flowchart TD
   B --> C{A foreign base chain with policy drop on forward or input?}
   C -- no --> D[No event]
   C -- yes, the set changed --> E[Event access.foreign_drop]
-  E --> F[Operator reads the family, table, chain, and priority]
-  F --> G[Operator adds an accept rule in the table of the other program, or changes its policy]
+  E --> F[Operator reads the family, table, chain, priority, and the remedies]
+  F --> G[Operator changes the policy of the other program, or sets firewall_backend: iptables]
 ```
+
+At start, the daemon reads the same ruleset once before it writes a rule (FR-nft-71).
+
+1. The operator starts the daemon, or runs `hydrascale init`, with `firewall_backend: nftables`.
+2. The daemon reads `nft -j list ruleset`.
+3. If a foreign base chain on the hook `forward` has the policy `drop`, the daemon refuses to
+   start. The message names the table, the chain, and the two remedies.
+4. A foreign drop on the hook `input` does not stop the start. The first tick records
+   `access.foreign_drop`.
+5. After the start, a new foreign drop on the hook `forward` does not stop the daemon. The
+   daemon records `access.foreign_drop` with the remedies.
 
 ### Flow 3: The operator changes back to iptables
 
@@ -504,7 +537,9 @@ attribute. The compiler fixes the final text, and a test asserts it.
 | The host holds `nft` but the kernel lacks `inet` NAT. | The preflight check fails and the daemon refuses to start. |
 | The daemon table exists and another program deleted it. | The next read finds no table or a changed fingerprint, and the daemon writes the table again. |
 | Another program flushes the whole ruleset. | The same as above, and the daemon records `access.applied`. |
-| Docker runs with the `iptables` backend and a stale `FORWARD` policy `DROP`. | The daemon table accepts, the table `ip filter` drops, and the daemon records `access.foreign_drop`. |
+| Docker runs with the `iptables` backend and a stale `FORWARD` policy `DROP`. | At start, the daemon refuses with the message of FR-nft-71. After the start, the table `ip filter` drops and the daemon records `access.foreign_drop` with the remedies. |
+| Another table holds a base chain on the hook `input` with the policy `drop`. | The daemon starts and records `access.foreign_drop` on the first tick. |
+| The start cannot read `nft -j list ruleset`. | The daemon refuses to start with the output of `nft`, because it cannot state that no table drops tailnet traffic. |
 | Docker runs with the `nftables` backend. | `ip docker-bridges` holds its own chains, and the foreign drop event names it when it has the policy `drop`. The tailnet traffic of the test host works, as issue #494 measured for the `iptables` backend. |
 | `nft` is absent during a switch back to `iptables`. | The write of the `iptables` rules succeeds. The removal of the table fails, and the daemon returns the failure. |
 | The daemon stops in the middle of a switch. | At the next start, the live backend check finds both backends. The daemon completes the switch to the key. |
@@ -527,6 +562,10 @@ attribute. The compiler fixes the final text, and a test asserts it.
   verdict.
 - A test asserts that a failed `nft -f -` leaves the previous table, and that the daemon
   records `access.write_failed`.
+- A test asserts that a ruleset with `ip filter FORWARD` and the policy `drop` stops the
+  start with the message of FR-nft-71, and that the policy `accept` and a drop on the hook
+  `input` do not. A second test asserts that the message of `access.foreign_drop` names the
+  remedies.
 - A test asserts that the daemon records `access.foreign_drop` for a table with a base
   chain on `forward` with the policy `drop`, and that it records no event on an unchanged
   tick.
@@ -614,7 +653,7 @@ cannot reach another, and `journalctl -k | grep hydrascale-would-deny` shows a l
 
 ### Sub-issue C: The NAT rules of the host and of the namespaces
 
-Covers FR-nft-34 to FR-nft-42.
+Covers FR-nft-34 to FR-nft-42, FR-nft-71, and FR-nft-72.
 
 Acceptance criteria:
 
@@ -623,9 +662,15 @@ Acceptance criteria:
   published ports for both families.
 - A removed published port leaves the table within one tick, and a test asserts it.
 - The daemon still sets `net.ipv4.ip_forward` and records `access.host_forwarding`.
+- A ruleset with `ip filter FORWARD` and the policy `drop` stops the start with a message
+  that names the table, the chain, and the two remedies. The policy `accept` and a drop on
+  the hook `input` do not stop the start.
+- The message of `access.foreign_drop` names the remedies.
 
 Test host check: all four cells. Check 3 passes through the published port, and check 4
-resolves a name through the DNS rules.
+resolves a name through the DNS rules. Cell 3 refuses to start with the message. Cell 4
+starts and passes checks 1 to 4, and the worker records any `ip filter FORWARD` policy
+`drop` that stays after the switch of Docker.
 
 ### Sub-issue D: The foreign drop event
 
