@@ -279,12 +279,19 @@ func TestARestartOnTheIptablesBackendWritesTheNamespaceRulesAgain(t *testing.T) 
 	if err := r.Reconcile(); err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}
+	if !slices.Contains(ns.pathNames, nsName) {
+		t.Errorf("the first tick wrote no host NAT for %s: %v", nsName, ns.pathNames)
+	}
+	// The host access setup waits for a healthy tailscaled, which the first tick starts.
+	if err := r.Reconcile(); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
 	// The host NAT and the listen DNAT come from EnsureForwardPath. The namespace NAT, the
 	// DNS DNAT and the published ports come from the host access setup.
 	if !slices.Contains(ns.pathNames, nsName) {
 		t.Errorf("the first tick wrote no host NAT for %s: %v", nsName, ns.pathNames)
 	}
 	if len(setups) != 1 || setups[0].nsName != nsName || !slices.Equal(setups[0].publish, []string{"tcp/22"}) {
-		t.Errorf("the first tick wrote the namespace rules %+v, want one setup of %s with tcp/22", setups, nsName)
+		t.Errorf("the second tick wrote the namespace rules %+v, want one setup of %s with tcp/22", setups, nsName)
 	}
 }
