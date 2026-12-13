@@ -89,6 +89,52 @@ func (r *Reconciler) reportJumps(placements []access.Placement) {
 	}
 }
 
+// compileNft returns the compiled rules of the table inet hydrascale, with the IPv4 rules
+// and the IPv6 rules of the tick. It reads the IPv6 facts of the host through planIPv6.
+// compileNft returns an error when the host read or the compile fails.
+func (r *Reconciler) compileNft(in accessInput) (access.Compiled, error) {
+	plan, err := r.planIPv6(in)
+	if err != nil {
+		return access.Compiled{}, fmt.Errorf("IPv6: %w", err)
+	}
+	topo := access.NftTopology{Devices: in.devices, DNSAddress: in.dnsAddress, Ports: in.ports}
+	if plan.mode != "" {
+		topo.IPv6 = &access.NftIPv6{HostPrefixes: plan.topo.HostPrefixes, GuardedUpstreams: plan.topo.GuardedUpstreams}
+	}
+	nft, err := access.CompileNft(in.set, topo)
+	if err != nil {
+		return access.Compiled{}, fmt.Errorf("compile the local rule set: %w", err)
+	}
+	return access.Compiled{Nft: &nft}, nil
+}
+
+// applyNftAccess writes the table inet hydrascale. It records access.written when it
+// wrote the table, and access.write_failed when a command failed. A failed write leaves
+// the previous table, as applyAccess leaves the previous chains.
+// applyNftAccess returns the compile input and true when the compile succeeded.
+func (r *Reconciler) applyNftAccess(writer ChainWriter, in accessInput) (accessInput, bool) {
+	compiled, err := r.compileNft(in)
+	if err != nil {
+		r.emit("access.write_failed", "", err.Error())
+		return accessInput{}, false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), accessTimeout)
+	defer cancel()
+	res, err := writer.Apply(ctx, compiled)
+	if err != nil {
+		r.emit("access.write_failed", "", err.Error())
+		return in, true
+	}
+	if res.Wrote {
+		r.emit("access.written", "", fmt.Sprintf("mode %s, %d forward rules, %d input rules",
+			in.set.EffectiveMode(), len(compiled.Nft.Forward), len(compiled.Nft.Input)))
+	}
+	if in.set.EffectiveMode() == access.ModeEnforce {
+		r.removeLegacyRules()
+	}
+	return in, true
+}
+
 // reportForeignDrops reads the whole ruleset of the host and records the event
 // access.foreign_drop when the set of foreign drops changes. A foreign drop is a base
 // chain of another program on the hook forward or input with the policy drop.

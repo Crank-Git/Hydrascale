@@ -99,8 +99,9 @@ start, and a change takes effect at a restart. `GET /api/status` reports the val
 
 With `nftables`, the daemon runs a preflight check before it writes a rule. The check runs
 `nft --version` and `nft -c -f -`, and a failure stops the start with a message. The daemon
-never falls back to `iptables`. The nftables writer is in progress (#516 to #521). Until
-#516 merges, `hydrascale serve` stops with an error after the preflight check passes.
+never falls back to `iptables`. The nftables backend is in progress (#517 to #521). The filter chains
+are done. Until #517 merges, `hydrascale serve` stops with an error after the preflight
+check passes, because the NAT and DNS rules of the namespaces still use `iptables`.
 
 **The `iptables` backend.** The daemon owns the chains `HYDRASCALE-FWD` and
 `HYDRASCALE-OUT`, and one jump rule into each of `FORWARD` and `INPUT`. It writes no other
