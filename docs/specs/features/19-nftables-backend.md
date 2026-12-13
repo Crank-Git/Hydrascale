@@ -272,7 +272,9 @@ draft. Each answer is a decision:
   `ts-*` is a native nftables rule, the daemon records the event `access.tailscaled_mode`
   with the tables that it found. The daemon continues, because the table
   `inet hydrascale` does not depend on the mode of `tailscaled`. The daemon records the
-  event once for each namespace and each process.
+  event once for each namespace and each process. When the namespace holds no chain `ts-*`,
+  the daemon records the event after three checks of `Running` in a row, because
+  `tailscaled` can report `Running` before it writes its chains.
 - **FR-nft-51** — The daemon reads the ruleset of the namespace and never writes a table of `tailscaled`. The
   sub-issue of FR-nft-50 records the table names that the pinned Tailscale version writes.
 
@@ -487,7 +489,7 @@ The example shows the shape. The marker rule is a rule of the chain and not a ch
 attribute. The compiler fixes the final text, and a test asserts it.
 
 - `nft -f -`, through `execx.InputRunner`, with the text on standard input.
-- `nft -j list table inet hydrascale`, `nft -j list ruleset`, and `nft -j list tables`, all
+- `nft -j list table inet hydrascale` and `nft -j list ruleset`, both
   read-only, through `execx.Runner`.
 - `nft -c -f -` for the preflight check.
 - `nft delete table inet hydrascale` for the removal.
@@ -505,7 +507,7 @@ attribute. The compiler fixes the final text, and a test asserts it.
 | Docker runs with the `nftables` backend. | `ip docker-bridges` holds its own chains, and the foreign drop event names it when it has the policy `drop`. The tailnet traffic of the test host works, as issue #494 measured for the `iptables` backend. |
 | `nft` is absent during a switch back to `iptables`. | The write of the `iptables` rules succeeds. The removal of the table fails, and the daemon returns the failure. |
 | The daemon stops in the middle of a switch. | At the next start, the live backend check finds both backends. The daemon completes the switch to the key. |
-| A namespace holds no table of `tailscaled`. | The daemon records `access.tailscaled_mode` and continues. |
+| A namespace holds no native rule in a chain `ts-*` after three checks of `Running` in a row, or a chain `ts-*` holds an `xt` rule. | The daemon records `access.tailscaled_mode` and continues. |
 | `tailscaled` ignores `TS_DEBUG_FIREWALL_MODE`, because Tailscale removed it. | The namespace holds Tailscale rules in `iptables-nft`. The event names the tables that the daemon found. The daemon table still works. |
 | A host with Debian 10 or `nft` older than 0.9.4. | The preflight check fails with the version. |
 | `nft -j list ruleset` returns an error. | The daemon records the failure and records no `access.foreign_drop` on that tick. |

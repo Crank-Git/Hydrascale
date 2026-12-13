@@ -220,6 +220,7 @@ type RealManager struct {
 
 	modeMu      sync.Mutex
 	modeChecked map[string]bool
+	modeMissing map[string]int
 }
 
 // NewRealManager returns a new RealManager that runs a command on the host.
@@ -561,6 +562,10 @@ func (m *RealManager) CheckHealth(namespaceName string, tailnetID string) (strin
 // and "ts-postrouting", so only the expressions of the rules tell the modes apart.
 const tailscaledChainPrefix = "ts-"
 
+// tailscaledModeMisses is the count of Running checks in a row that must find no chain of
+// tailscaled before the daemon records access.tailscaled_mode.
+const tailscaledModeMisses = 3
+
 // nsRunner runs each command inside a network namespace.
 type nsRunner struct {
 	inner execx.Runner
@@ -597,13 +602,6 @@ func (m *RealManager) checkTailscaledMode(namespaceName, tailnetID string) {
 		log.Printf("cannot read the nft tables of %s: %v", namespaceName, err)
 		return
 	}
-	m.modeMu.Lock()
-	if m.modeChecked == nil {
-		m.modeChecked = map[string]bool{}
-	}
-	m.modeChecked[namespaceName] = true
-	m.modeMu.Unlock()
-
 	// tailscaled in the mode iptables-nft writes the targets MARK and MASQUERADE as xt
 	// expressions. In the mode nftables it writes native expressions.
 	var written, viaXT bool
@@ -614,9 +612,29 @@ func (m *RealManager) checkTailscaledMode(namespaceName, tailnetID string) {
 		written = true
 		viaXT = viaXT || r.UsesXT()
 	}
+
+	m.modeMu.Lock()
+	if m.modeChecked == nil {
+		m.modeChecked = map[string]bool{}
+		m.modeMissing = map[string]int{}
+	}
 	if written && !viaXT {
+		m.modeChecked[namespaceName] = true
+		m.modeMu.Unlock()
 		return
 	}
+	// tailscaled can report Running before it writes its chains. A read that finds no
+	// chain counts as a miss, and the event needs the misses of consecutive checks.
+	if !written {
+		m.modeMissing[namespaceName]++
+		if m.modeMissing[namespaceName] < tailscaledModeMisses {
+			m.modeMu.Unlock()
+			return
+		}
+	}
+	m.modeChecked[namespaceName] = true
+	m.modeMu.Unlock()
+
 	reason := "tailscaled wrote no rule in a chain that starts with ts-"
 	if viaXT {
 		reason = "tailscaled wrote its rules through iptables-nft"

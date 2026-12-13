@@ -65,7 +65,7 @@ func TestStartPassesTheFirewallModeToTailscaledOnlyForNftables(t *testing.T) {
 
 func TestCheckHealthRecordsTheTailscaledModeWhenNoTailscaledTableExists(t *testing.T) {
 	m, events, _ := modeManager(t, "nftables", noTailscaled)
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 5; i++ {
 		if _, err := m.CheckHealth("ns-corp", "corp"); err != nil {
 			t.Fatalf("CheckHealth: %v", err)
 		}
@@ -123,5 +123,41 @@ func TestCheckHealthReadsTablesOnlyWhenTailscaledRuns(t *testing.T) {
 	}
 	if len(*events) != 0 {
 		t.Errorf("events = %v, want none before Running", *events)
+	}
+}
+
+func TestCheckHealthWaitsThreeChecksBeforeItRecordsMissingChains(t *testing.T) {
+	m, events, _ := modeManager(t, "nftables", noTailscaled)
+	for i := 1; i <= 2; i++ {
+		if _, err := m.CheckHealth("ns-corp", "corp"); err != nil {
+			t.Fatal(err)
+		}
+		if len(*events) != 0 {
+			t.Fatalf("after check %d events = %v, want none", i, *events)
+		}
+	}
+	if _, err := m.CheckHealth("ns-corp", "corp"); err != nil {
+		t.Fatal(err)
+	}
+	if len(*events) != 1 {
+		t.Errorf("after check 3 events = %v, want one", *events)
+	}
+}
+
+func TestCheckHealthRecordsNothingWhenTheChainsAppearOnTheSecondCheck(t *testing.T) {
+	m, events, base := modeManager(t, "nftables", noTailscaled)
+	rec := m.Runner.(*execx.Recorder)
+	if _, err := m.CheckHealth("ns-corp", "corp"); err != nil {
+		t.Fatal(err)
+	}
+	rec.Script(execx.Result{Output: []byte(withNative)}, "ip", listRulesetArgs...)
+	for i := 0; i < 4; i++ {
+		if _, err := m.CheckHealth("ns-corp", "corp"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = base
+	if len(*events) != 0 {
+		t.Errorf("events = %v, want none", *events)
 	}
 }

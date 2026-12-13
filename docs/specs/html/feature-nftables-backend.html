@@ -540,15 +540,38 @@ body.rv-open .layout { padding-right:21rem; }
 </ul>
 <p>The <code>tailscaled</code> of a namespace keeps its default.</p>
 <ul>
-<li><strong>FR-nft-50</strong> — After the start of <code>tailscaled</code>, the daemon reads the tables of the
+<li><strong>FR-nft-50</strong> — When <code>tailscaled</code> reaches the state <code>Running</code>, the daemon reads the
 </li>
 </ul>
-<p>namespace with <code>ip netns exec &lt;namespace&gt; nft -j list tables</code>. When the namespace holds no table that <code>tailscaled</code> wrote in the mode <code>nftables</code>, the daemon records the event <code>access.tailscaled_mode</code> with the tables that it found. The daemon continues, because the table <code>inet hydrascale</code> does not depend on the mode of <code>tailscaled</code>.</p>
+<p>namespace with <code>ip netns exec &lt;namespace&gt; nft -j list ruleset</code>. When no rule of a chain <code>ts-*</code> is a native nftables rule, the daemon records the event <code>access.tailscaled_mode</code> with the tables that it found. The daemon continues, because the table <code>inet hydrascale</code> does not depend on the mode of <code>tailscaled</code>. The daemon records the event once for each namespace and each process. When the namespace holds no chain <code>ts-*</code>, the daemon records the event after three checks of <code>Running</code> in a row, because <code>tailscaled</code> can report <code>Running</code> before it writes its chains.</p>
 <ul>
-<li><strong>FR-nft-51</strong> — The daemon reads the tables of <code>tailscaled</code> and never writes one. The
+<li><strong>FR-nft-51</strong> — The daemon reads the ruleset of the namespace and never writes a table of <code>tailscaled</code>. The
 </li>
 </ul>
 <p>sub-issue of FR-nft-50 records the table names that the pinned Tailscale version writes.</p>
+<h4 id="nftables-backend-the-tables-that-the-pinned-tailscale-writes">The tables that the pinned Tailscale writes</h4>
+<p>The test host <code>mars</code> runs Tailscale 1.106.5 (<code>tailscaled --version</code>), with nft 1.0.9. The worker started <code>tailscaled</code> with <code>TS_DEBUG_FIREWALL_MODE=nftables</code> and read the namespace <code>ns-havoc</code> on 2026-12-13.</p>
+<p>In the mode <code>nftables</code>, <code>tailscaled</code> writes no table of its own. It writes its chains into the tables that <code>iptables-nft</code> uses, with the same names. <code>ip nat</code>, <code>ip filter</code>, <code>ip6 filter</code>, and <code>ip6 nat</code> each hold the chains <code>ts-postrouting</code>, <code>ts-forward</code>, and <code>ts-input</code>. The mode <code>iptables-nft</code> writes the same table names, so the names do not tell the two modes apart.</p>
+<p>The rules tell them apart. <code>iptables-nft</code> writes the targets <code>MARK</code> and <code>MASQUERADE</code> as <code>xt</code> expressions. In the mode <code>nftables</code>, <code>tailscaled</code> writes the expressions <code>mangle</code> and <code>masquerade</code>, and no rule holds an <code>xt</code> expression. The daemon reads <code>nft -j list ruleset</code> and uses this difference. The test <code>tailscaled_mode_test.go</code> holds both forms.</p>
+<p><code>ip netns exec ns-havoc nft list tables</code>, with <code>TS_DEBUG_FIREWALL_MODE=nftables</code>:</p>
+<pre class="code"><code>table ip nat
+table ip filter
+table ip6 filter
+table ip6 nat
+table ip mangle
+table ip6 mangle</code></pre>
+<p><code>ip netns exec ns-havoc nft list chain ip filter ts-forward</code>, with the same variable:</p>
+<pre class="code"><code>table ip filter {
+	chain ts-forward {
+		iifname "tailscale0*" counter packets 0 bytes 0 meta mark set meta mark &amp; 0xff04ffff | 0x00040000
+		meta mark &amp; 0x00ff0000 == 0x00040000 counter packets 0 bytes 0 accept
+		oifname "tailscale0*" ip saddr 100.64.0.0/10 counter packets 0 bytes 0 drop
+		oifname "tailscale0*" counter packets 0 bytes 0 accept
+	}
+}</code></pre>
+<p>Without the variable, the same chain holds <code>-j MARK --set-xmark</code> as an <code>xt</code> expression, and <code>iptables -S</code> in the namespace prints each rule of the chain.</p>
+<p>The namespace still shows the chains of <code>tailscaled</code> to <code>iptables -S</code>. The output holds <code>-N ts-forward</code>, <code>-N ts-input</code>, <code>-A INPUT -j ts-input</code>, and <code>-A FORWARD -j ts-forward</code>. These lines are the nftables chains, and <code>iptables-nft</code> reads them as chains. It cannot read their rules, and it prints <code>Error: meta sreg is not an immediate</code> on the first <code>iptables -S</code>. The namespace holds no rule that <code>iptables</code> wrote for Tailscale.</p>
+<p>The daemon checks the namespace once, when <code>tailscaled</code> reaches the state <code>Running</code>, because <code>tailscaled</code> writes its chains after it connects.</p>
 <h4 id="nftables-backend-the-backend-switch">The backend switch</h4>
 <ul>
 <li><strong>FR-nft-52</strong> — At start, the daemon reads which backend holds its rules. The <code>iptables</code>
@@ -739,7 +762,7 @@ body.rv-open .layout { padding-right:21rem; }
 <ul>
 <li><code>nft -f -</code>, through <code>execx.InputRunner</code>, with the text on standard input.
 </li>
-<li><code>nft -j list table inet hydrascale</code>, <code>nft -j list ruleset</code>, and <code>nft -j list tables</code>, all
+<li><code>nft -j list table inet hydrascale</code> and <code>nft -j list ruleset</code>, both
 </li>
 </ul>
 <p>read-only, through <code>execx.Runner</code>.</p>
@@ -762,7 +785,7 @@ body.rv-open .layout { padding-right:21rem; }
 <tr><td>Docker runs with the <code>nftables</code> backend.</td><td><code>ip docker-bridges</code> holds its own chains, and the foreign drop event names it when it has the policy <code>drop</code>. The tailnet traffic of the test host works, as issue #494 measured for the <code>iptables</code> backend.</td></tr>
 <tr><td><code>nft</code> is absent during a switch back to <code>iptables</code>.</td><td>The write of the <code>iptables</code> rules succeeds. The removal of the table fails, and the daemon returns the failure.</td></tr>
 <tr><td>The daemon stops in the middle of a switch.</td><td>At the next start, the live backend check finds both backends. The daemon completes the switch to the key.</td></tr>
-<tr><td>A namespace holds no table of <code>tailscaled</code>.</td><td>The daemon records <code>access.tailscaled_mode</code> and continues.</td></tr>
+<tr><td>A namespace holds no native rule in a chain <code>ts-*</code> after three checks of <code>Running</code> in a row, or a chain <code>ts-*</code> holds an <code>xt</code> rule.</td><td>The daemon records <code>access.tailscaled_mode</code> and continues.</td></tr>
 <tr><td><code>tailscaled</code> ignores <code>TS_DEBUG_FIREWALL_MODE</code>, because Tailscale removed it.</td><td>The namespace holds Tailscale rules in <code>iptables-nft</code>. The event names the tables that the daemon found. The daemon table still works.</td></tr>
 <tr><td>A host with Debian 10 or <code>nft</code> older than 0.9.4.</td><td>The preflight check fails with the version.</td></tr>
 <tr><td><code>nft -j list ruleset</code> returns an error.</td><td>The daemon records the failure and records no <code>access.foreign_drop</code> on that tick.</td></tr>
