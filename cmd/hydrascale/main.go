@@ -612,6 +612,7 @@ func serveCmd() *cobra.Command {
 				cfg.InfraSubnet,
 				reconciler.WithFirewallBackend(cfg.EffectiveFirewallBackend()),
 			)
+			dmManager.OnEvent = r.RecordEvent
 
 			// Set up JSON event logging if configured
 			if cfg.EventLog != "" {

@@ -12,7 +12,7 @@ import (
 )
 
 // nftReconciler returns a Reconciler with the nftables backend and one running namespace.
-func nftReconciler(t *testing.T, body string, ns *mockNS) (*Reconciler, *fakeChainWriter) {
+func nftWriterReconciler(t *testing.T, body string, ns *mockNS) (*Reconciler, *fakeChainWriter) {
 	t.Helper()
 	cfgPath := writeAccessConfig(t, body, "alpha", "beta")
 	r := New(cfgPath, ns, newMockDaemon(), newMockRouting(), time.Second, nil, "10.200.0.0/16",
@@ -23,7 +23,7 @@ func nftReconciler(t *testing.T, body string, ns *mockNS) (*Reconciler, *fakeCha
 }
 
 func TestTheNftablesBackendWritesOneTablePerTickWithTheNftRules(t *testing.T) {
-	r, w := nftReconciler(t, "access:\n  rules:\n    - from: alpha\n      to: beta\n", newMockNS())
+	r, w := nftWriterReconciler(t, "access:\n  rules:\n    - from: alpha\n      to: beta\n", newMockNS())
 
 	if err := r.Reconcile(); err != nil {
 		t.Fatal(err)
@@ -46,7 +46,7 @@ func TestTheNftablesBackendWritesOneTablePerTickWithTheNftRules(t *testing.T) {
 }
 
 func TestTheNftablesBackendRecordsAccessWriteFailedForAFailedWrite(t *testing.T) {
-	r, w := nftReconciler(t, "", newMockNS())
+	r, w := nftWriterReconciler(t, "", newMockNS())
 	w.err = errors.New("nft -f - failed")
 	if err := r.Reconcile(); err != nil {
 		t.Fatal(err)
@@ -57,7 +57,7 @@ func TestTheNftablesBackendRecordsAccessWriteFailedForAFailedWrite(t *testing.T)
 }
 
 func TestTheNftablesBackendWritesTheIPv6RulesIntoTheSameTable(t *testing.T) {
-	r, w := nftReconciler(t, "access:\n  rules:\n    - from: alpha\n      to: internet\n", newMockNS())
+	r, w := nftWriterReconciler(t, "access:\n  rules:\n    - from: alpha\n      to: internet\n", newMockNS())
 	r.ipv6 = &fakeIPv6Host{host: upstreamHost(true), log: &callLog{}}
 
 	if err := r.Reconcile(); err != nil {
@@ -76,7 +76,7 @@ func TestTheNftablesBackendWritesTheIPv6RulesIntoTheSameTable(t *testing.T) {
 }
 
 func TestTheNftablesBackendCheckComparesTheNftRules(t *testing.T) {
-	r, w := nftReconciler(t, "", newMockNS())
+	r, w := nftWriterReconciler(t, "", newMockNS())
 	w.diffs = []string{"write chain forward: the host holds no chain or no marker rule"}
 	diffs, err := r.AccessDiff()
 	if err != nil || len(diffs) != 1 {
@@ -90,7 +90,7 @@ func TestTheNftablesBackendCheckComparesTheNftRules(t *testing.T) {
 func TestTheNftablesBackendDoesNotReapStaleRules(t *testing.T) {
 	ns := newMockNS()
 	ns.reapCount = 3
-	r, _ := nftReconciler(t, "", ns)
+	r, _ := nftWriterReconciler(t, "", ns)
 	r.reapStaleRules()
 	if got := eventMessages(r, "rules.reaped"); len(got) != 0 {
 		t.Errorf("rules.reaped events = %v, want none", got)
@@ -100,7 +100,7 @@ func TestTheNftablesBackendDoesNotReapStaleRules(t *testing.T) {
 func TestTheNftablesBackendRemovesLegacyRulesOnlyWhenIptablesIsInPath(t *testing.T) {
 	ns := newMockNS()
 	ns.legacy = 2
-	r, _ := nftReconciler(t, "", ns)
+	r, _ := nftWriterReconciler(t, "", ns)
 
 	r.lookPath = func(string) (string, error) { return "", errors.New("not found") }
 	r.removeLegacyRules()
@@ -136,7 +136,7 @@ func contains(list []string, want string) bool {
 }
 
 func TestTheNftablesBackendRecordsNoJumpDisplacedOverSeveralTicks(t *testing.T) {
-	r, w := nftReconciler(t, "", newMockNS())
+	r, w := nftWriterReconciler(t, "", newMockNS())
 	// A displaced jump in the result must not reach the event log, because the table holds no jump rule.
 	w.jumps = []access.Placement{{Parent: access.ParentForward, Position: 3, Above: []string{"DOCKER-USER"}}}
 	for i := 0; i < 4; i++ {

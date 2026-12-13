@@ -3,10 +3,12 @@ package reconciler
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 
 	"hydrascale/internal/access"
 	"hydrascale/internal/config"
+	"hydrascale/internal/nftables"
 )
 
 // Option changes one setting of a Reconciler at New.
@@ -131,4 +133,57 @@ func (r *Reconciler) applyNftAccess(writer ChainWriter, in accessInput) (accessI
 		r.removeLegacyRules()
 	}
 	return in, true
+}
+
+// reportForeignDrops reads the whole ruleset of the host and records the event
+// access.foreign_drop when the set of foreign drops changes. A foreign drop is a base
+// chain of another program on the hook forward or input with the policy drop.
+// reportForeignDrops reads nothing and records nothing on the backend iptables, and for a
+// Reconciler that holds no runner. The first tick records an event only when it finds a
+// foreign drop. A tick that finds the same set as the last tick records no event. A set
+// that becomes empty records one event that says so.
+// A failed read is logged once for each change of the error, and it leaves the last set in
+// place, so a later successful read of the same set records no new event.
+func (r *Reconciler) reportForeignDrops() {
+	if r.FirewallBackend() != config.BackendNftables {
+		return
+	}
+	r.mu.Lock()
+	run := r.runner
+	r.mu.Unlock()
+	if run == nil {
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), accessTimeout)
+	defer cancel()
+	_, rs, err := nftables.ListRuleset(ctx, run)
+	if err != nil {
+		r.mu.Lock()
+		repeat := r.foreignReadError == err.Error()
+		r.foreignReadError = err.Error()
+		r.mu.Unlock()
+		if !repeat {
+			log.Printf("access: read the ruleset to find foreign drops: %v", err)
+		}
+		return
+	}
+
+	drops := access.FindForeignDrops(rs)
+	description := access.DescribeForeignDrops(drops)
+
+	r.mu.Lock()
+	r.foreignReadError = ""
+	changed := description != r.foreignDrops
+	r.foreignDrops = description
+	r.mu.Unlock()
+	if !changed {
+		return
+	}
+	if len(drops) == 0 {
+		r.emit("access.foreign_drop", "", "no foreign drop remains")
+		return
+	}
+	r.emit("access.foreign_drop", "", fmt.Sprintf(
+		"another program drops forwarded or input traffic that no rule accepts: %s", description))
 }
