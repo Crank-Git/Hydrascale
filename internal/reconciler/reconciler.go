@@ -76,11 +76,20 @@ var ErrTailnetNotFound = errors.New("tailnet not found")
 
 // TailnetState represents the observed state of a single tailnet.
 type TailnetState struct {
-	ID            string
-	NsName        string
-	NsExists      bool
+	ID       string
+	NsName   string
+	NsExists bool
+	// DaemonHealthy states that tailscaled answers a status query. A logged-out
+	// tailscaled answers, so it is alive and DaemonHealthy is true for it.
 	DaemonHealthy bool
-	Routes        []routing.Route
+	// BackendState holds the state word of tailscaled, for example Running or NeedsLogin.
+	// It is empty when tailscaled does not answer.
+	BackendState string
+	// Health holds the lowercase word that every view shows for the tailscaled state:
+	// healthy, not authenticated, starting, or stopped. It is empty when tailscaled
+	// does not answer.
+	Health string
+	Routes []routing.Route
 	// MeasuredReachability holds the last measurement that the daemon made of the
 	// reachability of the namespace. DaemonHealthy states that the tailscaled process
 	// runs; this field states what one packet did. The two answer different questions,
@@ -98,6 +107,9 @@ type Event struct {
 
 // Reconciler drives actual state toward desired state.
 type Reconciler struct {
+	// notAuthenticated holds the last tailnet.not_authenticated message of each tailnet.
+	notAuthenticated map[string]string
+
 	configPath  string
 	ns          namespaces.Manager
 	dm          daemon.Manager
@@ -484,8 +496,13 @@ func (r *Reconciler) ActualState() (map[string]*TailnetState, error) {
 		}
 
 		// Check daemon health with timeout
-		healthy, _ := r.dm.CheckHealth(nsName, tailnetID)
+		backendState, healthErr := r.dm.CheckHealth(nsName, tailnetID)
+		healthy := healthErr == nil
 		state.DaemonHealthy = healthy
+		if healthy {
+			state.BackendState = backendState
+			state.Health = HealthWord(backendState)
+		}
 
 		// Get routes if daemon is healthy
 		if healthy {
@@ -500,6 +517,23 @@ func (r *Reconciler) ActualState() (map[string]*TailnetState, error) {
 	}
 
 	return actual, nil
+}
+
+// HealthWord maps a BackendState of tailscaled to the word that the views show.
+// Only Running is healthy. NeedsLogin and NeedsMachineAuth need an operator, and a
+// restart of tailscaled does not log it in. An unknown value reads as starting, because
+// tailscaled has not reached a state that the daemon knows.
+func HealthWord(backendState string) string {
+	switch backendState {
+	case "Running":
+		return "healthy"
+	case "NeedsLogin", "NeedsMachineAuth":
+		return "not authenticated"
+	case "Stopped":
+		return "stopped"
+	default:
+		return "starting"
+	}
 }
 
 // lastReachability returns the measurement that the last tick made for the tailnet.
@@ -973,7 +1007,7 @@ func (r *Reconciler) Reconcile() error {
 	// configuration file and not the live host, so a namespace that this tick creates gets
 	// its rules on this tick.
 	in, compiled := r.applyAccess()
-	r.ensureHostForwarding()
+	forwardingErr := r.ensureHostForwarding()
 	r.ensureForwardPath(desired, actual)
 	if compiled {
 		r.applyIPv6(in, desired, actual)
@@ -990,6 +1024,8 @@ func (r *Reconciler) Reconcile() error {
 	r.checkDNSProtection(desired)
 
 	r.checkNamespaceForwarding(desired)
+
+	r.reportNotAuthenticated(actual, forwardingErr)
 
 	if len(actions) == 0 {
 		r.emit("reconcile_complete", "", "no changes needed")
@@ -1291,17 +1327,48 @@ func (r *Reconciler) removeLegacyRules() {
 // ensureHostForwarding sets net.ipv4.ip_forward to 1 and records access.host_forwarding when
 // it changed the value. The daemon does not rely on Docker for the value, because Docker
 // with its nftables backend does not set it. See issue #494.
-func (r *Reconciler) ensureHostForwarding() {
+// It returns the error of the write, so that a later step can name the sysctl.
+func (r *Reconciler) ensureHostForwarding() error {
 	if r.hostForwarding == nil {
-		return
+		return nil
 	}
 	changed, err := r.hostForwarding.EnsureHostForwarding()
 	if err != nil {
 		r.emit("access.write_failed", "", err.Error())
-		return
+		return err
 	}
 	if changed {
 		r.emit("access.host_forwarding", "", "set net.ipv4.ip_forward to 1")
+	}
+	return nil
+}
+
+// reportNotAuthenticated records tailnet.not_authenticated for each tailnet that waits for
+// a login. When the daemon could not set net.ipv4.ip_forward, the message names the sysctl,
+// because a host that does not forward keeps the tailnet from reaching its control server.
+// It records an event again only when the message changes, so a tailnet that waits for a
+// login does not fill the event log on each tick.
+func (r *Reconciler) reportNotAuthenticated(actual map[string]*TailnetState, forwardingErr error) {
+	for id, state := range actual {
+		r.mu.Lock()
+		if r.notAuthenticated == nil {
+			r.notAuthenticated = make(map[string]string)
+		}
+		if state.Health != "not authenticated" {
+			delete(r.notAuthenticated, id)
+			r.mu.Unlock()
+			continue
+		}
+		msg := "tailscaled reports " + state.BackendState + ", so it waits for a login"
+		if forwardingErr != nil {
+			msg += "; the daemon could not set net.ipv4.ip_forward: " + forwardingErr.Error()
+		}
+		same := r.notAuthenticated[id] == msg
+		r.notAuthenticated[id] = msg
+		r.mu.Unlock()
+		if !same {
+			r.emit("tailnet.not_authenticated", id, msg)
+		}
 	}
 }
 

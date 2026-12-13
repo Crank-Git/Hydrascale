@@ -51,6 +51,33 @@ A tailnet that still reports `down` after 60 seconds has a real failure. Read th
 sudo journalctl -u hydrascale -n 50
 ```
 
+## `hydrascale status` reports `not authenticated`
+
+The `tailscaled` of the tailnet answers, and it waits for a login. Its `BackendState` is
+`NeedsLogin` or `NeedsMachineAuth`. The daemon does not restart it, because a restart does
+not log it in. The console and the terminal interface show the same word.
+
+Read the events of the tailnet:
+
+```bash
+sudo journalctl -u hydrascale -n 50 | grep tailnet.not_authenticated
+```
+
+The daemon sets `net.ipv4.ip_forward` on each tick. If the message names that sysctl, the
+write failed, and the namespace cannot reach the control server. Read the matching
+`access.write_failed` event for the reason. Two examples are a read-only `/proc/sys` in a
+container, and a security module that denies the write.
+
+```bash
+sudo journalctl -u hydrascale -n 50 | grep access.write_failed
+```
+
+Fix that cause. The daemon sets the value on its next tick. To keep the value across boots
+without the daemon, you can set it in a file of `/etc/sysctl.d`. This step is optional.
+
+If the message does not name the sysctl, log the tailnet in. Open the Namespaces view of the
+console, or add an auth key to the secrets file.
+
 ## A policy write returns a permission error on Tailscale
 
 The OAuth client holds the scope `policy_file` alone. Add `devices:posture_attributes` and

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -105,10 +106,13 @@ func (m *mockDaemon) Stop(nsName, tailnetID string) error {
 	return nil
 }
 
-func (m *mockDaemon) CheckHealth(nsName, tailnetID string) (bool, error) {
+func (m *mockDaemon) CheckHealth(nsName, tailnetID string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.healthy[tailnetID], nil
+	if !m.healthy[tailnetID] {
+		return "", errors.New("tailscaled does not answer")
+	}
+	return "Running", nil
 }
 
 func (m *mockDaemon) GetSocketPath(tailnetID string) string {

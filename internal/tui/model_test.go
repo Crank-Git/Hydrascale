@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"hydrascale/internal/api"
 	"hydrascale/internal/config"
+	"hydrascale/internal/reconciler"
 )
 
 // minimalStatus returns a StatusResponse with a single tailnet for test use.
@@ -234,3 +235,21 @@ func TestRenderDetailLines_StalenessBadge(t *testing.T) {
 type errStr string
 
 func (e errStr) Error() string { return string(e) }
+
+func TestView_shows_not_authenticated_for_a_logged_out_tailnet(t *testing.T) {
+	m := initialModel("/tmp/test.sock")
+	m.status = minimalStatus("lab")
+	m.status.Actual = map[string]*reconciler.TailnetState{
+		"lab": {ID: "lab", NsExists: true, DaemonHealthy: true, BackendState: "NeedsLogin", Health: "not authenticated"},
+	}
+	m.width = 120
+	m.height = 40
+
+	view := stripANSI(m.View())
+	if !strings.Contains(view, "not authenticated") {
+		t.Errorf("the view does not show not authenticated:\n%s", view)
+	}
+	if strings.Contains(view, "healthy") {
+		t.Errorf("the view shows healthy for a logged-out tailnet:\n%s", view)
+	}
+}

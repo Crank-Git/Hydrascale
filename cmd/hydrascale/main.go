@@ -309,8 +309,8 @@ func printStatusTable(
 	}
 
 	fmt.Println("Tailnet Status:")
-	fmt.Printf("  %-20s %-12s %-22s %-10s %-12s %s\n", "ID", "ALIAS", "NAMESPACE", "DAEMON", "STATE", "ERROR")
-	fmt.Printf("  %-20s %-12s %-22s %-10s %-12s %s\n", "----", "-----", "---------", "------", "-----", "-----")
+	fmt.Printf("  %-20s %-12s %-22s %-18s %-12s %s\n", "ID", "ALIAS", "NAMESPACE", "DAEMON", "STATE", "ERROR")
+	fmt.Printf("  %-20s %-12s %-22s %-18s %-12s %s\n", "----", "-----", "---------", "------", "-----", "-----")
 
 	for id := range desired {
 		nsName := namespaces.GetNamespaceName(id)
@@ -324,8 +324,11 @@ func printStatusTable(
 
 		if s, ok := actual[id]; ok {
 			if s.DaemonHealthy {
-				daemonStatus = "healthy"
+				daemonStatus = healthWord(s)
 				state = "running"
+				if daemonStatus != "healthy" {
+					state = "degraded"
+				}
 			} else {
 				daemonStatus = "down"
 				state = "degraded"
@@ -349,14 +352,14 @@ func printStatusTable(
 			errMsg = le
 		}
 
-		fmt.Printf("  %-20s %-12s %-22s %-10s %-12s %s\n", id, alias, nsName, daemonStatus, state, errMsg)
+		fmt.Printf("  %-20s %-12s %-22s %-18s %-12s %s\n", id, alias, nsName, daemonStatus, state, errMsg)
 	}
 
 	// Show extra tailnets not in config. The configuration file declares no such tailnet,
 	// therefore it holds no alias either.
 	for id, s := range actual {
 		if _, wanted := desired[id]; !wanted {
-			fmt.Printf("  %-20s %-12s %-22s %-10s %-12s\n", id, "-", s.NsName, "orphan", "removing")
+			fmt.Printf("  %-20s %-12s %-22s %-18s %-12s\n", id, "-", s.NsName, "orphan", "removing")
 		}
 	}
 }
@@ -1054,4 +1057,13 @@ reconciler:
 	}
 	cmd.Flags().Bool("dry-run", false, "Show what would be done without making changes")
 	return cmd
+}
+
+// healthWord returns the word that the status table shows for a tailscaled that answers.
+// A state from an older daemon holds no Health field, and it reads healthy.
+func healthWord(s *reconciler.TailnetState) string {
+	if s.Health == "" {
+		return "healthy"
+	}
+	return s.Health
 }
