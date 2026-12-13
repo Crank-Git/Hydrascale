@@ -176,6 +176,49 @@ sudo iptables -D FORWARD <n+1>
 For `INPUT`, use `INPUT` and `HYDRASCALE-OUT`. For IPv6, use `ip6tables`. The other
 service takes position 1 again when it starts again.
 
+## Docker uses the nftables backend
+
+Docker 29 can write its rules with nftables instead of iptables. Set the key
+`firewall-backend` to `nftables` in `/etc/docker/daemon.json` to select that backend.
+Read the backend that Docker uses:
+
+```bash
+docker info | grep 'Firewall Backend'
+```
+
+The backend changes three facts for the daemon:
+
+- Docker writes its rules into the nftables table `docker-bridges` of the families `ip`
+  and `ip6`. It writes no `DOCKER-FORWARD` chain into iptables.
+- Docker does not set `net.ipv4.ip_forward`. The daemon sets the value to `1` on each
+  tick, and it records the event `access.host_forwarding` when it changes the value.
+- Docker does not reset the policy of the `FORWARD` chain of iptables.
+
+The tailnet traffic of the host works with both backends. The test host measured four
+checks: a ping from the host to a peer, a ping from a peer to the host, a request to a
+published port, and a name that the DNS forwarder resolves.
+
+**Warning — a switch of the backend keeps the old policy.** A host that ran Docker with the
+iptables backend keeps the policy `DROP` on the `FORWARD` chain of iptables until the next
+boot. That policy stops each published port and each request of a container to the
+network, although the nftables rules of Docker accept them. The traffic of the daemon does
+not change. Read the policy:
+
+```bash
+sudo iptables -S FORWARD | head -1
+```
+
+If the output is `-P FORWARD DROP` and Docker uses the nftables backend, restart the host.
+To keep the host running, set the policy by hand:
+
+```bash
+sudo iptables -P FORWARD ACCEPT
+```
+
+The jump rule of the daemon stays below `DOCKER-USER` while that chain exists. The daemon
+records `access.jump_displaced` once for that position. The chain `DOCKER-USER` of the
+iptables backend can remain empty after the switch, and an empty chain ends no path.
+
 ## The infra subnet collides with a route
 
 When `10.200.0.0/16` overlaps a route on the host, the veth setup fails or the traffic goes

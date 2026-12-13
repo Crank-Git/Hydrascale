@@ -161,6 +161,10 @@ type Reconciler struct {
 	// not hold. New sets it when the namespace manager carries that ability.
 	path ForwardPathWriter
 
+	// hostForwarding sets net.ipv4.ip_forward on the host. New sets it when the namespace
+	// manager carries that ability.
+	hostForwarding HostForwardingWriter
+
 	// prober measures the reachability of a namespace with one packet. A test replaces
 	// it. reachability holds the last measurement of each tailnet, because the status
 	// route reads the state between two ticks and never sends a packet of its own.
@@ -192,6 +196,14 @@ type ForwardPathWriter interface {
 	// EnsureForwardPath writes each host rule of the forward path of the namespace that
 	// the host does not hold, and it returns the rules that it wrote.
 	EnsureForwardPath(nsName string, index int, infraSubnet string) ([]string, error)
+}
+
+// HostForwardingWriter makes the host forward IPv4 packets. namespaces.RealManager carries
+// the ability. A test double does not have to.
+type HostForwardingWriter interface {
+	// EnsureHostForwarding sets net.ipv4.ip_forward to 1, and it reports whether it
+	// changed the value.
+	EnsureHostForwarding() (bool, error)
 }
 
 // ChainWriter writes the compiled local rule set into the chains that the daemon owns.
@@ -373,6 +385,9 @@ func New(configPath string, ns namespaces.Manager, dm daemon.Manager, rt routing
 	}
 	if path, ok := ns.(ForwardPathWriter); ok {
 		r.path = path
+	}
+	if fwd, ok := ns.(HostForwardingWriter); ok {
+		r.hostForwarding = fwd
 	}
 	// Only a Reconciler that drives the live host writes the chains. A test that passes a
 	// namespace manager double gets no writer, and it sets one with SetChainWriter.
@@ -944,6 +959,7 @@ func (r *Reconciler) Reconcile() error {
 	// configuration file and not the live host, so a namespace that this tick creates gets
 	// its rules on this tick.
 	in, compiled := r.applyAccess()
+	r.ensureHostForwarding()
 	r.ensureForwardPath(desired, actual)
 	if compiled {
 		r.applyIPv6(in, desired, actual)
@@ -1255,6 +1271,23 @@ func (r *Reconciler) removeLegacyRules() {
 	}
 	if count > 0 {
 		r.emit("rules.reaped", "", fmt.Sprintf("%d version 0.9 forward rules", count))
+	}
+}
+
+// ensureHostForwarding sets net.ipv4.ip_forward to 1 and records access.host_forwarding when
+// it changed the value. The daemon does not rely on Docker for the value, because Docker
+// with its nftables backend does not set it. See issue #494.
+func (r *Reconciler) ensureHostForwarding() {
+	if r.hostForwarding == nil {
+		return
+	}
+	changed, err := r.hostForwarding.EnsureHostForwarding()
+	if err != nil {
+		r.emit("access.write_failed", "", err.Error())
+		return
+	}
+	if changed {
+		r.emit("access.host_forwarding", "", "set net.ipv4.ip_forward to 1")
 	}
 }
 

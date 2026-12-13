@@ -49,9 +49,12 @@ type mockNS struct {
 	legacy     int    // the count that RemoveLegacyForwardRules returns
 	forwarding string // the value that NamespaceForwarding returns
 
-	pathNames   []string // the namespace of each EnsureForwardPath call, in order
-	pathWritten []string // the rules that EnsureForwardPath returns
-	pathErr     error    // the error that EnsureForwardPath returns
+	pathNames      []string // the namespace of each EnsureForwardPath call, in order
+	pathWritten    []string // the rules that EnsureForwardPath returns
+	pathErr        error    // the error that EnsureForwardPath returns
+	hostFwdCalls   int      // the count of EnsureHostForwarding calls
+	hostFwdChanged bool     // the change that EnsureHostForwarding reports
+	hostFwdErr     error    // the error that EnsureHostForwarding returns
 }
 
 func newMockNS() *mockNS {
@@ -112,6 +115,11 @@ func (m *mockNS) RemoveLegacyForwardRules() (int, error) {
 func (m *mockNS) EnsureForwardPath(nsName string, index int, infraSubnet string) ([]string, error) {
 	m.pathNames = append(m.pathNames, nsName)
 	return m.pathWritten, m.pathErr
+}
+
+func (m *mockNS) EnsureHostForwarding() (bool, error) {
+	m.hostFwdCalls++
+	return m.hostFwdChanged, m.hostFwdErr
 }
 
 func (m *mockNS) NamespaceForwarding(nsName string) (string, error) {
