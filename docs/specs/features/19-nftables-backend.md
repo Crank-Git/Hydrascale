@@ -142,8 +142,9 @@ draft. Each answer is a decision:
   output of `nft`.
 - **FR-nft-19** — The daemon reads a table with `nft -j list table inet hydrascale`, and it
   parses the JSON. It never parses the text output.
-- **FR-nft-20** — Each chain of a table starts with one marker rule. The marker carries the
-  comment `hydrascale:<fingerprint>`, where the fingerprint is a hash of the compiled
+- **FR-nft-20** — Each chain of a table starts with one marker rule. The marker rule is a
+  `counter` statement with the comment `hydrascale:<fingerprint>`, because `nft` rejects a
+  rule that holds a comment and no statement. The fingerprint is a hash of the compiled
   rule set. The daemon writes a table only when the fingerprint of a chain differs from the
   compiled one, or when a chain is absent. FR-access-17 holds for this backend.
 - **FR-nft-21** — The daemon removes a table only as a whole, with

@@ -366,10 +366,10 @@ body.rv-open .layout { padding-right:21rem; }
 </ul>
 <p>parses the JSON. It never parses the text output.</p>
 <ul>
-<li><strong>FR-nft-20</strong> — Each chain of a table starts with one marker rule. The marker carries the
+<li><strong>FR-nft-20</strong> — Each chain of a table starts with one marker rule. The marker rule is a
 </li>
 </ul>
-<p>comment <code>hydrascale:&lt;fingerprint&gt;</code>, where the fingerprint is a hash of the compiled rule set. The daemon writes a table only when the fingerprint of a chain differs from the compiled one, or when a chain is absent. FR-access-17 holds for this backend.</p>
+<p><code>counter</code> statement with the comment <code>hydrascale:&lt;fingerprint&gt;</code>, because <code>nft</code> rejects a rule that holds a comment and no statement. The fingerprint is a hash of the compiled rule set. The daemon writes a table only when the fingerprint of a chain differs from the compiled one, or when a chain is absent. FR-access-17 holds for this backend.</p>
 <ul>
 <li><strong>FR-nft-21</strong> — The daemon removes a table only as a whole, with
 </li>
