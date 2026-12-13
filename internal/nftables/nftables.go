@@ -146,6 +146,10 @@ type Ruleset struct {
 	Rules  []Rule
 }
 
+// Decode reads the JSON that `nft -j list` printed. A test uses it to read a captured
+// listing.
+func Decode(raw []byte) (Ruleset, error) { return decode(raw) }
+
 // decode reads the JSON of `nft -j list`.
 func decode(raw []byte) (Ruleset, error) {
 	var doc struct {
