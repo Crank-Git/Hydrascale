@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -180,6 +181,12 @@ type Reconciler struct {
 	// access writes the compiled local rule set into the chains that the daemon owns.
 	// A test replaces it.
 	access ChainWriter
+
+	// otherWriters returns the chain writers of the backend that the daemon does not run,
+	// and remover removes the rules of one backend that a namespace holds. The backend
+	// switch and Uninstall use both. New sets them for a Reconciler that drives the live host.
+	otherWriters func(backend string) []ChainWriter
+	remover      NamespaceRuleRemover
 
 	// access6 writes the IPv6 chains, and ipv6 writes the IPv6 path of each namespace.
 	// New sets both for a Reconciler that drives the live host. ipv6State holds the last
@@ -431,7 +438,11 @@ func New(configPath string, ns namespaces.Manager, dm daemon.Manager, rt routing
 	}
 	// Only a Reconciler that drives the live host writes the chains. A test that passes a
 	// namespace manager double gets no writer, and it sets one with SetChainWriter.
+	if remover, ok := ns.(NamespaceRuleRemover); ok {
+		r.remover = remover
+	}
 	if real, ok := ns.(*namespaces.RealManager); ok {
+		r.otherWriters = realBackendWriters
 		// The manager holds the firewall backend, so the namespace rules follow the key.
 		r.setupHostAccess = real.SetupHostAccess
 		r.teardownHostAccess = real.TeardownHostAccess
@@ -1317,7 +1328,14 @@ func describeHostFile(state dns.HostFileState) string {
 }
 
 // Loop runs the reconciliation loop until the context is cancelled.
+//
+// Loop first moves the rules to the backend of the key firewall_backend when the host holds
+// the rules of the other backend (FR-nft-53). Loop returns the error of a failed write, so
+// the daemon stops with the message and the old rules stay.
 func (r *Reconciler) Loop(ctx context.Context) error {
+	if err := r.SwitchBackend(); err != nil {
+		return err
+	}
 	r.reapStaleRules()
 
 	// Run once immediately
@@ -1762,6 +1780,18 @@ func (r *Reconciler) Shutdown() error {
 		if err := writer.Teardown(ctx); err != nil {
 			errs = append(errs, fmt.Errorf("remove the local rule chains: %w", err))
 		}
+	}
+	// The namespaces stay on the host after the daemon stops, so their nat rules go with the
+	// chains. The next start writes them again.
+	var nsNames []string
+	for _, state := range actual {
+		if state.NsExists {
+			nsNames = append(nsNames, state.NsName)
+		}
+	}
+	sort.Strings(nsNames)
+	if _, err := r.removeNamespaceRules(r.FirewallBackend(), nsNames); err != nil {
+		errs = append(errs, err)
 	}
 	if r.ha != nil {
 		if err := r.ha.TeardownAll(); err != nil {

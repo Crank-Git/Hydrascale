@@ -80,11 +80,21 @@ func ruleAbsent(output []byte) bool {
 // failure carries the command line and the output, because the operator needs the rule
 // that stays on the host.
 func (m *RealManager) deleteRule(name string, args ...string) error {
+	_, err := m.deleteRuleCounted(name, args...)
+	return err
+}
+
+// deleteRuleCounted runs one iptables delete and reports whether it removed a rule. A rule
+// that is already absent gives false and no error.
+func (m *RealManager) deleteRuleCounted(name string, args ...string) (bool, error) {
 	out, err := m.run(name, args...)
-	if err == nil || ruleAbsent(out) {
-		return nil
+	if err == nil {
+		return true, nil
 	}
-	return fmt.Errorf("%s %s: %v (%s)", name, strings.Join(args, " "), err, out)
+	if ruleAbsent(out) {
+		return false, nil
+	}
+	return false, fmt.Errorf("%s %s: %v (%s)", name, strings.Join(args, " "), err, out)
 }
 
 // GetName returns the namespace name for a given tailnet ID.
@@ -838,12 +848,28 @@ func (m *RealManager) TeardownHostAccess(nsName string, index int, infraSubnet s
 		return errors.Join(forwarding, nftables.DeleteTable(context.Background(), nsRunner{inner: m.runner(), ns: nsName}, access.NftFamily, access.NftTable))
 	}
 
-	errs := []error{
-		forwarding,
-		m.deleteRule("ip", "netns", "exec", nsName, "iptables", "-t", "nat", "-D", "POSTROUTING", "-s", nsIPRange, "-o", "tailscale0", "-j", "MASQUERADE"),
-		m.deleteRule("ip", "netns", "exec", nsName, "iptables", "-t", "nat", "-D", "PREROUTING", "-i", nsVeth, "-p", "udp", "--dport", "53", "-j", "DNAT", "--to-destination", "100.100.100.100:53"),
-		m.deleteRule("ip", "netns", "exec", nsName, "iptables", "-t", "nat", "-D", "PREROUTING", "-i", nsVeth, "-p", "tcp", "--dport", "53", "-j", "DNAT", "--to-destination", "100.100.100.100:53"),
+	_, errs := m.removeNamespaceNAT(nsName, nsVeth, nsIPRange)
+	return errors.Join(append([]error{forwarding}, errs...)...)
+}
+
+// removeNamespaceNAT deletes the three namespace-side iptables rules of host access and each
+// published port rule in both address families. It returns the number of rules that it
+// deleted and the failed deletes.
+func (m *RealManager) removeNamespaceNAT(nsName, nsVeth, nsIPRange string) (int, []error) {
+	var errs []error
+	count := 0
+	del := func(args ...string) {
+		removed, err := m.deleteRuleCounted("ip", args...)
+		if removed {
+			count++
+		}
+		if err != nil {
+			errs = append(errs, err)
+		}
 	}
+	del("netns", "exec", nsName, "iptables", "-t", "nat", "-D", "POSTROUTING", "-s", nsIPRange, "-o", "tailscale0", "-j", "MASQUERADE")
+	del("netns", "exec", nsName, "iptables", "-t", "nat", "-D", "PREROUTING", "-i", nsVeth, "-p", "udp", "--dport", "53", "-j", "DNAT", "--to-destination", "100.100.100.100:53")
+	del("netns", "exec", nsName, "iptables", "-t", "nat", "-D", "PREROUTING", "-i", nsVeth, "-p", "tcp", "--dport", "53", "-j", "DNAT", "--to-destination", "100.100.100.100:53")
 	// The teardown reads both families, whatever the IPv6 state is now, because an IPv6
 	// rule that an earlier sync wrote stays when the IPv6 path goes off.
 	for _, command := range []string{"iptables", "ip6tables"} {
@@ -853,10 +879,10 @@ func (m *RealManager) TeardownHostAccess(nsName string, index int, infraSubnet s
 			continue
 		}
 		for _, rule := range rules {
-			errs = append(errs, m.deleteRule("ip", nsNatArgs(nsName, command, "-D", rule)...))
+			del(nsNatArgs(nsName, command, "-D", rule)...)
 		}
 	}
-	return errors.Join(errs...)
+	return count, errs
 }
 
 // hostVethPattern matches a host-side veth device name that VethNames returns.

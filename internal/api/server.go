@@ -902,7 +902,7 @@ func (s *Server) handleTailnetRemovalPlan(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	plan, err := namespaces.PlanRemoval(id, s.reconciler.InfraSubnet(), daemon.DefaultStateDir)
+	plan, err := namespaces.PlanRemoval(id, s.reconciler.InfraSubnet(), daemon.DefaultStateDir, s.reconciler.FirewallBackend())
 	if err != nil {
 		writeRefusal(w, err.Error())
 		return

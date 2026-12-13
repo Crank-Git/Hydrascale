@@ -27,7 +27,7 @@ func TestThePlanNamesTheSameIptablesRulesThatTheTeardownDeletes(t *testing.T) {
 	const id, infraSubnet, stateBase = "team-prod", "10.200.0.0/16", "/var/lib/hydrascale/state"
 	nsName := GetNamespaceName(id)
 
-	plan, err := PlanRemoval(id, infraSubnet, stateBase)
+	plan, err := PlanRemoval(id, infraSubnet, stateBase, "iptables")
 	if err != nil {
 		t.Fatalf("PlanRemoval: %v", err)
 	}
@@ -71,7 +71,7 @@ func TestThePlanNamesTheNamespaceTheVethDeviceAndTheStateDirectory(t *testing.T)
 	nsName := GetNamespaceName(id)
 	hostVeth, _ := VethNames(nsName)
 
-	plan, err := PlanRemoval(id, infraSubnet, stateBase)
+	plan, err := PlanRemoval(id, infraSubnet, stateBase, "iptables")
 	if err != nil {
 		t.Fatalf("PlanRemoval: %v", err)
 	}
@@ -104,7 +104,7 @@ func TestThePlanRefusesAnIdentifierThatTheDaemonRefuses(t *testing.T) {
 	// The plan builds a path under the state directory, therefore it applies the same
 	// identifier rule that the configuration loader applies.
 	for _, id := range []string{"", "My Net", "../../tmp/x", "."} {
-		if _, err := PlanRemoval(id, "10.200.0.0/16", "/var/lib/hydrascale/state"); err == nil {
+		if _, err := PlanRemoval(id, "10.200.0.0/16", "/var/lib/hydrascale/state", "iptables"); err == nil {
 			t.Errorf("PlanRemoval accepted the identifier %q", id)
 		}
 	}
