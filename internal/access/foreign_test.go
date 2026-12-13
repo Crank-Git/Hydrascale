@@ -67,3 +67,16 @@ func TestDescribeForeignDropsNamesFamilyTableChainHookPriorityAndPolicy(t *testi
 		}
 	}
 }
+
+// The captures below come from the test host with the rules removed. Cell 1 is Docker on
+// the iptables backend, and cell 2 is Docker on the nftables backend. In both cells the
+// table ip filter of iptables-nft holds FORWARD with the policy drop.
+func TestFindForeignDropsReadsTheCaptureOfTheTestHost(t *testing.T) {
+	for _, name := range []string{"mars_cell1.json", "mars_cell2.json"} {
+		got := FindForeignDrops(decodeFixture(t, name))
+		if len(got) != 1 || got[0].Family != "ip" || got[0].Table != "filter" ||
+			got[0].Chain != "FORWARD" || got[0].Hook != "forward" || got[0].Policy != "drop" {
+			t.Errorf("%s: found %+v, want ip filter FORWARD", name, got)
+		}
+	}
+}
