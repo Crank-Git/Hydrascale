@@ -4,8 +4,8 @@
   "batchSize": 6,
   "runLength": {
     "mode": "issues",
-    "value": 8,
-    "note": "Session of 2026-12-13: #490 to #495 from the networking research spike, plus two findings of #495 added to batch #498."
+    "value": 10,
+    "note": "Session of 2026-12-13: #490 to #495, plus #504, #505, #508, #509 from findings of #495, all in batch #498."
   },
   "prGranularity": "batch",
   "prAuthority": "autonomous",
