@@ -25,7 +25,7 @@ var skillTests = map[string][]func(*testing.T){
 	},
 	"hydrascale-troubleshoot": {
 		TestTheTroubleshootSkillIsEmbedded,
-		TestTheTroubleshootSkillHoldsSixDiagnoses,
+		TestTheTroubleshootSkillHoldsEightDiagnoses,
 		TestTheTroubleshootSkillAllowsNoHostChange,
 		TestTheTroubleshootSkillNamesEachEvent,
 		TestTheTroubleshootSkillDiagnosesIPv6,

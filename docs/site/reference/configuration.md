@@ -191,7 +191,7 @@ daemon. The key accepts two values:
 - `nftables` writes the rules with `nft`. The host needs no `iptables` program.
 
 The daemon rejects any other value when it loads the file. The message names the key and
-lists the two valid values.
+lists the two valid values. The loader stops at the first failure of the file.
 
 The daemon reads the key once, when it starts. A change of the key takes effect at the next
 restart of the daemon. The status answer of `GET /api/status` reports the value in the field
@@ -204,8 +204,22 @@ version is older than the minimum, or when the kernel refuses the text. The daem
 refuses to start, and the message names the cause. The daemon never falls back to
 `iptables`. See [Requirements](../get-started/requirements.md) for the minimum versions.
 
-The nftables writer is in progress. A daemon that holds `firewall_backend: nftables` stops
-after the preflight check, until the writer ships.
+With `nftables`, the daemon owns one table, `inet hydrascale`, on the host and in each
+namespace. It changes no other table. The filter chains have the priority `-10`, so they
+run before the filter chains of Docker and of `iptables-nft`.
+
+The daemon refuses to start in two cases. The message names the table and the chain, and
+it names two remedies. The remedies and the step after a Docker switch are in [A foreign drop](../operations/troubleshooting.md#a-table-of-another-program-drops-tailnet-traffic).
+
+- Another table holds a base chain on the hook `forward` with the policy `drop`.
+- Host access is on for a tailnet, and a base chain on the hook `input` of another table
+  jumps to the chain `ts-input` of the `tailscaled` of the host.
+
+When the key changes, the daemon finds the backend that holds its rules at start. It writes
+the rules of the new backend first. It removes the rules of the old backend after the write
+succeeds. A failed write leaves the old rules in place, and the daemon stops with the
+failure. The daemon then records the event `access.backend_switched`. See
+[Events](events.md).
 
 ## The route table
 

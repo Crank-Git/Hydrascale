@@ -206,6 +206,88 @@ sudo iptables -D FORWARD <n+1>
 For `INPUT`, use `INPUT` and `HYDRASCALE-OUT`. For IPv6, use `ip6tables`. The other
 service takes position 1 again when it starts again.
 
+## A table of another program drops tailnet traffic
+
+This section applies to the backend `nftables`. A packet that the table `inet hydrascale`
+accepts still meets the base chains of other tables. A base chain with the policy `drop`
+drops the packet, and the accept of the daemon does not change that.
+
+The daemon refuses to start in two cases, and it records the event `access.foreign_drop`
+after the start. Read the cause first:
+
+```bash
+journalctl -u hydrascale --since "-1d" | grep 'access.foreign_drop' | tail -n 4
+sudo nft list ruleset | grep -B2 -A8 'hook forward'
+```
+
+**Docker keeps the policy `drop` of `FORWARD`.** The message names a base chain such as
+`ip filter FORWARD` on the hook `forward` with the policy `drop`. Docker with its iptables
+backend writes this chain. A switch of Docker to its nftables backend leaves the chain and
+its policy in place. Docker keeps the policy `drop` across a restart. Read the
+policy:
+
+```bash
+sudo iptables -S FORWARD | head -1
+```
+
+If the output is `-P FORWARD DROP`, choose one remedy:
+
+- Set the Docker key `firewall-backend` to `nftables`, or change the policy of the other
+  program. Then restart Docker. Docker keeps the policy `drop`, so run this step after the
+  switch:
+
+```bash
+sudo iptables -P FORWARD ACCEPT
+```
+
+- Set `firewall_backend: iptables` in the configuration file of Hydrascale, and restart
+  the daemon.
+
+**The `tailscaled` of the host drops replies.** A host that runs its own `tailscaled` in the
+netfilter mode `on` holds a base chain such as `ip filter INPUT` that jumps to the chain
+`ts-input`. A rule of that chain drops the reply that a namespace sends to the host. The
+daemon refuses to start when host access is on for a tailnet. It starts when host access is
+off for every tailnet. Read the jump:
+
+```bash
+sudo nft list chain ip filter INPUT
+```
+
+If the output holds a rule that jumps to `ts-input`, choose one remedy:
+
+- Run `tailscale set --netfilter-mode=nodivert` on the host `tailscaled`.
+- Set `firewall_backend: iptables` in the configuration file of Hydrascale, and restart
+  the daemon.
+
+After a remedy, restart the daemon. The daemon records no further event when the set of
+foreign drops is empty. A table name does not identify a program, because Tailscale and
+`iptables-nft` write the same table names.
+
+## The event `access.tailscaled_mode`
+
+With the backend `nftables`, the daemon starts each namespace `tailscaled` with
+`TS_DEBUG_FIREWALL_MODE=nftables`. When `tailscaled` reaches the state `Running`, the daemon
+reads the ruleset of the namespace. It records `access.tailscaled_mode` when no rule of a
+chain `ts-*` is a native nftables rule. The event does not stop the daemon, because the
+table `inet hydrascale` does not depend on the mode of `tailscaled`.
+
+A table name does not tell the two modes apart. In the mode `nftables`, and in the mode
+`iptables-nft`, `tailscaled` writes the chains `ts-forward` and `ts-input` into the tables
+`ip filter` and `ip nat`. The rules tell them apart. A rule that holds an `xt` expression
+comes from `iptables-nft`. Read the namespace:
+
+```bash
+sudo ip netns exec ns-<tailnet-id> nft -j list ruleset | grep -c '"xt"'
+```
+
+If the count is greater than 0, an `iptables-nft` program wrote the rules of Tailscale. If
+the namespace holds no chain `ts-*`, `tailscaled` has not written its chains yet. Restart
+the daemon, and read the event again. The version of `tailscaled` must be 1.104.4 or later:
+
+```bash
+tailscaled --version
+```
+
 ## Docker uses the nftables backend
 
 Docker 29 can write its rules with nftables instead of iptables. Set the key
@@ -227,6 +309,17 @@ The backend changes three facts for the daemon:
 The tailnet traffic of the host works with both backends. The test host measured four
 checks: a ping from the host to a peer, a ping from a peer to the host, a request to a
 published port, and a name that the DNS forwarder resolves.
+
+Each backend of Hydrascale behaves in one way with each backend of Docker:
+
+| Hydrascale backend | Docker iptables backend | Docker nftables backend |
+|---|---|---|
+| `iptables` | Works. | Works. Read the warning below for the policy of `FORWARD`. |
+| `nftables` | The daemon refuses to start, because the table `ip filter` holds a base chain on `forward` with the policy `drop`. | Works, when the policy of `FORWARD` in iptables is `ACCEPT`. |
+
+With the backend `nftables`, set `iptables -P FORWARD ACCEPT` after Docker moves to its
+nftables backend. Docker keeps the policy `drop` across a restart. See
+[A table of another program drops tailnet traffic](#a-table-of-another-program-drops-tailnet-traffic).
 
 **Warning — a switch of the backend keeps the old policy.** A host that ran Docker with the
 iptables backend keeps the policy `DROP` on the `FORWARD` chain of iptables until the next
