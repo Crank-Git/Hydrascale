@@ -101,3 +101,15 @@ func TestTracksTheTable52SkipPerTailnetAndForgetsItOnTeardown(t *testing.T) {
 		t.Errorf("log lines after the teardown of corp = %d, want 3", got)
 	}
 }
+
+func TestLogsTheTable52SkipOnceWhenTheOrderOfTheCandidatesChanges(t *testing.T) {
+	m, run, count := routeSkipFixture(t)
+	run.setHidden(routeSkipCandidates...)
+	reversed := []string{routeSkipCandidates[2], routeSkipCandidates[0], routeSkipCandidates[1]}
+	m.filterWritableRoutes("corp", routeSkipCandidates, true)
+	m.filterWritableRoutes("corp", reversed, true)
+	m.filterWritableRoutes("corp", routeSkipCandidates, true)
+	if got := count(); got != 1 {
+		t.Errorf("log lines after three ticks in changing order = %d, want 1", got)
+	}
+}

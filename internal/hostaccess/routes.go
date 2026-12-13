@@ -479,7 +479,7 @@ func (m *Manager) skipReasonForRoute(dest string, v6 bool) string {
 // and a line on every tick hid the other lines of the journal. See issue #522.
 func (m *Manager) filterWritableRoutes(tailnetID string, candidates []string, v6 bool) []string {
 	if len(candidates) == 0 {
-		m.recordSkipLines(tailnetID, v6, nil)
+		m.recordSkipLines(tailnetID, v6, "", nil)
 		return candidates
 	}
 	out := make([]string, 0, len(candidates))
@@ -496,8 +496,13 @@ func (m *Manager) filterWritableRoutes(tailnetID string, candidates []string, v6
 		out = append(out, dest)
 	}
 	var lines []string
+	var signature []string
 	for _, reason := range slices.Sorted(maps.Keys(skipped)) {
 		dests := skipped[reason]
+		// The order of the candidates changes from tick to tick, so the sorted set names
+		// the skip and the example in the line is stable.
+		slices.Sort(dests)
+		signature = append(signature, reason+"\x00"+strings.Join(dests, "\x00"))
 		if len(dests) == 1 {
 			lines = append(lines, fmt.Sprintf("hostaccess: the daemon writes no route to %s, because %s", dests[0], reason))
 			continue
@@ -505,20 +510,18 @@ func (m *Manager) filterWritableRoutes(tailnetID string, candidates []string, v6
 		lines = append(lines, fmt.Sprintf("hostaccess: the daemon writes no route to %d addresses, %s among them, because %s",
 			len(dests), dests[0], reason))
 	}
-	m.recordSkipLines(tailnetID, v6, lines)
+	m.recordSkipLines(tailnetID, v6, strings.Join(signature, "\n"), lines)
 	return out
 }
 
-// recordSkipLines writes the skip lines when they differ from the lines of the previous
-// tick for the same tailnet and address family. An empty set clears the memory, so a set
+// recordSkipLines writes the skip lines when the signature differs from the signature of
+// the previous tick for the same tailnet and address family. An empty set clears the memory, so a set
 // that returns after it was gone reaches the log again.
-func (m *Manager) recordSkipLines(tailnetID string, v6 bool, lines []string) {
+func (m *Manager) recordSkipLines(tailnetID string, v6 bool, signature string, lines []string) {
 	key := tailnetID + "|v4"
 	if v6 {
 		key = tailnetID + "|v6"
 	}
-	signature := strings.Join(lines, "\n")
-
 	m.mu.Lock()
 	changed := m.reportedSkips[key] != signature
 	if signature == "" {
