@@ -209,7 +209,7 @@ namespace. It changes no other table. The filter chains have the priority `-10`,
 run before the filter chains of Docker and of `iptables-nft`.
 
 The daemon refuses to start in two cases. The message names the table and the chain, and
-it names two remedies. See [A foreign drop](../operations/troubleshooting.md#a-table-of-another-program-drops-tailnet-traffic).
+it names two remedies. The remedies and the step after a Docker switch are in [A foreign drop](../operations/troubleshooting.md#a-table-of-another-program-drops-tailnet-traffic).
 
 - Another table holds a base chain on the hook `forward` with the policy `drop`.
 - Host access is on for a tailnet, and a base chain on the hook `input` of another table

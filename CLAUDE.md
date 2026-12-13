@@ -105,11 +105,13 @@ With `nftables`, `hydrascale serve` and `hydrascale init` refuse to start in two
 first case: another table holds a base chain on the hook `forward` with the policy `drop`,
 for example `ip filter FORWARD` that Docker keeps. The second case: host access is on for a
 tailnet, and a base chain on the hook `input` of another table jumps to `ts-input`. Each
-message names the chain and two remedies. For the first case, set the Docker key
-`firewall-backend` to `nftables` and run `iptables -P FORWARD ACCEPT`, because Docker keeps
-the policy `drop` across a restart. For the second case, run
-`tailscale set --netfilter-mode=nodivert` on the host `tailscaled`. In both cases, the
-other remedy is `firewall_backend: iptables`.
+message names the chain and two remedies. For the first case, the remedies are: set the
+Docker key `firewall-backend` to `nftables` (or change the policy of the other program),
+or set `firewall_backend: iptables`. For the second case, the remedies are: run
+`tailscale set --netfilter-mode=nodivert` on the host `tailscaled`, or set
+`firewall_backend: iptables`. The message does not name `iptables -P FORWARD ACCEPT`. After
+a switch of Docker to `nftables`, Docker keeps the policy `drop` of `FORWARD`, so the
+operator runs `iptables -P FORWARD ACCEPT` to clear the first refusal.
 
 **The `iptables` backend.** The daemon owns the chains `HYDRASCALE-FWD` and
 `HYDRASCALE-OUT`, and one jump rule into each of `FORWARD` and `INPUT`. It writes no other

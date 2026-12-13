@@ -223,7 +223,7 @@ sudo nft list ruleset | grep -B2 -A8 'hook forward'
 **Docker keeps the policy `drop` of `FORWARD`.** The message names a base chain such as
 `ip filter FORWARD` on the hook `forward` with the policy `drop`. Docker with its iptables
 backend writes this chain. A switch of Docker to its nftables backend leaves the chain and
-its policy in place, because Docker keeps the policy `drop` across a restart. Read the
+its policy in place. Docker keeps the policy `drop` across a restart. Read the
 policy:
 
 ```bash
@@ -232,8 +232,9 @@ sudo iptables -S FORWARD | head -1
 
 If the output is `-P FORWARD DROP`, choose one remedy:
 
-- Set the Docker key `firewall-backend` to `nftables`, restart Docker, and set the policy
-  of `FORWARD` to `ACCEPT`:
+- Set the Docker key `firewall-backend` to `nftables`, or change the policy of the other
+  program. Then restart Docker. Docker keeps the policy `drop`, so run this step after the
+  switch:
 
 ```bash
 sudo iptables -P FORWARD ACCEPT
