@@ -131,7 +131,8 @@ func (m *mockNS) NamespaceForwarding(nsName string) (string, error) {
 
 type mockDaemon struct {
 	mu           sync.Mutex
-	healthy      map[string]bool // tailnetID -> healthy
+	healthy      map[string]bool   // tailnetID -> healthy
+	backendState map[string]string // tailnetID -> BackendState that CheckHealth returns; wins over healthy
 	startErr     map[string]error
 	stopErr      error
 	healthErr    error
@@ -224,13 +225,19 @@ func (m *mockDaemon) Stop(nsName, tailnetID string) error {
 	return nil
 }
 
-func (m *mockDaemon) CheckHealth(nsName, tailnetID string) (bool, error) {
+func (m *mockDaemon) CheckHealth(nsName, tailnetID string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.healthErr != nil {
-		return false, m.healthErr
+		return "", m.healthErr
 	}
-	return m.healthy[tailnetID], nil
+	if state, ok := m.backendState[tailnetID]; ok {
+		return state, nil
+	}
+	if !m.healthy[tailnetID] {
+		return "", errors.New("tailscaled does not answer")
+	}
+	return "Running", nil
 }
 
 func (m *mockDaemon) GetSocketPath(tailnetID string) string {

@@ -126,6 +126,13 @@ test("the not-authenticated row shows a warning dot", () => {
   assert.deepEqual(rows[0].state, { word: "not authenticated", tone: "warn" });
 });
 
+test("a tailnet that the daemon reports as not authenticated shows the word, from the status alone", () => {
+  const status = statusOf([{ id: "lab" }]);
+  status.actual.lab.Health = "not authenticated";
+  const rows = buildRows(status, {}, {});
+  assert.deepEqual(rows[0].state, { word: "not authenticated", tone: "warn" });
+});
+
 test("the error row shows a critical dot", () => {
   const status = statusOf([{ id: "alpha", error: "the namespace does not exist" }]);
   const rows = buildRows(status, {}, {});

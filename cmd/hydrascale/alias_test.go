@@ -212,3 +212,33 @@ func TestResolveRef_names_the_need_for_read_access_when_the_file_is_unreadable(t
 		}
 	}
 }
+
+func TestPrintStatusTable_shows_not_authenticated_for_a_logged_out_tailnet(t *testing.T) {
+	desired := map[string]config.Tailnet{"lab": {ID: "lab"}}
+	actual := map[string]*reconciler.TailnetState{
+		"lab": {ID: "lab", NsExists: true, DaemonHealthy: true, BackendState: "NeedsLogin", Health: "not authenticated"},
+	}
+
+	out := captureStdout(t, func() {
+		printStatusTable(desired, actual, nil, nil, nil)
+	})
+
+	if !strings.Contains(out, "not authenticated") || strings.Contains(out, "healthy") {
+		t.Errorf("the status table does not show not authenticated alone:\n%s", out)
+	}
+}
+
+func TestPrintStatusTable_shows_healthy_for_a_running_tailnet(t *testing.T) {
+	desired := map[string]config.Tailnet{"lab": {ID: "lab"}}
+	actual := map[string]*reconciler.TailnetState{
+		"lab": {ID: "lab", NsExists: true, DaemonHealthy: true, BackendState: "Running", Health: "healthy"},
+	}
+
+	out := captureStdout(t, func() {
+		printStatusTable(desired, actual, nil, nil, nil)
+	})
+
+	if !strings.Contains(out, "healthy") {
+		t.Errorf("the status table does not show healthy:\n%s", out)
+	}
+}

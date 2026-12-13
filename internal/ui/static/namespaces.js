@@ -64,7 +64,15 @@ function stateOf(status, detail, id, removing) {
   if (!actual.DaemonHealthy) {
     return { word: "not healthy", tone: "crit" };
   }
-  return { word: "healthy", tone: "ok" };
+  switch (actual.Health) {
+    case "not authenticated":
+    case "starting":
+      return { word: actual.Health, tone: "warn" };
+    case "stopped":
+      return { word: "stopped", tone: "" };
+    default:
+      return { word: "healthy", tone: "ok" };
+  }
 }
 
 /**

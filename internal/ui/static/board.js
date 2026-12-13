@@ -62,7 +62,24 @@ export function stateOf(status, id) {
   if (!actual.DaemonHealthy) {
     return { tone: "crit", word: "not healthy" };
   }
-  return { tone: "ok", word: "healthy" };
+  return healthOf(actual);
+}
+
+/**
+ * healthOf returns the word of a tailscaled that answers. Only the Running state reads
+ * healthy. A logged-out tailscaled answers too, so the daemon sends the word it derived
+ * from the BackendState. A reply without the field reads healthy, as before.
+ */
+function healthOf(actual) {
+  switch (actual.Health) {
+    case "not authenticated":
+    case "starting":
+      return { tone: "warn", word: actual.Health };
+    case "stopped":
+      return { tone: "", word: "stopped" };
+    default:
+      return { tone: "ok", word: "healthy" };
+  }
 }
 
 /**
