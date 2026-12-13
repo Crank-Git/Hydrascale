@@ -2,10 +2,13 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"hydrascale/internal/secrets"
 )
 
 type recordedEvent struct{ kind, tailnet, message string }
@@ -79,5 +82,53 @@ func TestMigrationReportsTheErrorAndKeepsTheConfigurationWhenTheSecretsWriteFail
 	}
 	if strings.Contains(all, "tskey-auth") {
 		t.Errorf("an error, event, or log line holds an auth key: %s", all)
+	}
+}
+
+func TestRemoveSecretsEntryDeletesTheEntryAndRecordsOneEventWithNoSecret(t *testing.T) {
+	const key = "tskey-auth-kNotReal-444444"
+	path := filepath.Join(t.TempDir(), "secrets.yaml")
+	store := &secrets.Store{Tailnets: map[string]secrets.Tailnet{
+		"alpha": {AuthKey: key}, "beta": {AuthKey: "other"},
+	}}
+	if err := secrets.Save(path, store); err != nil {
+		t.Fatal(err)
+	}
+	var types, messages []string
+	record := func(eventType, tailnetID, message string) {
+		types = append(types, eventType+" "+tailnetID)
+		messages = append(messages, message)
+	}
+	var out bytes.Buffer
+
+	if err := removeSecretsEntry(path, "alpha", record, &out); err != nil {
+		t.Fatalf("removeSecretsEntry: %v", err)
+	}
+
+	got, err := secrets.Load(path)
+	if err != nil || len(got.Tailnets) != 1 || got.Tailnets["beta"].AuthKey != "other" {
+		t.Errorf("the secrets file holds %v (%v), want only beta", got, err)
+	}
+	if len(types) != 1 || types[0] != "secrets.entry_removed alpha" {
+		t.Errorf("the events are %q", types)
+	}
+	if strings.Contains(strings.Join(messages, "")+out.String(), key) {
+		t.Error("an event or the output holds the auth key")
+	}
+}
+
+func TestRemoveSecretsEntryReturnsAndRecordsAFailure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "secrets.yaml")
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	var types []string
+	record := func(eventType, tailnetID, message string) { types = append(types, eventType) }
+
+	if err := removeSecretsEntry(path, "alpha", record, io.Discard); err == nil {
+		t.Error("removeSecretsEntry returns no error for a directory at the secrets path")
+	}
+	if len(types) != 1 || types[0] != "secrets.entry_remove_failed" {
+		t.Errorf("the events are %q", types)
 	}
 }
