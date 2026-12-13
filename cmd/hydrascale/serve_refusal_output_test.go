@@ -20,7 +20,7 @@ func TestAFailedServePrintsNoUsageText(t *testing.T) {
 		t.Fatal("serve accepted an invalid firewall_backend value")
 	}
 	if got := exitCode(err); got != 78 {
-		t.Errorf("exitCode = %d, want 78", got)
+		t.Errorf("exitCode = %d, want 78 (error %v)", got, err)
 	}
 	if strings.Contains(out.String(), "Usage:") {
 		t.Errorf("serve printed usage text:\n%s", out.String())
