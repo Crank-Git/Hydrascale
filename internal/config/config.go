@@ -176,14 +176,25 @@ func (c *Config) EffectiveFirewallBackend() string {
 	return c.FirewallBackend
 }
 
-// ValidateFirewallBackend returns an error when value is neither empty nor one of the two
-// backends. The message names the key and the value, and it lists the valid values.
+// InvalidFirewallBackendError marks a firewall_backend value that is neither empty nor one
+// of the two backends. A restart cannot repair it, so the daemon exits with status 78.
+type InvalidFirewallBackendError struct {
+	Value string
+}
+
+func (e *InvalidFirewallBackendError) Error() string {
+	return fmt.Sprintf("invalid firewall_backend %q: use %q or %q", e.Value, BackendIptables, BackendNftables)
+}
+
+// ValidateFirewallBackend returns an *InvalidFirewallBackendError when value is neither
+// empty nor one of the two backends. The message names the key and the value, and it lists
+// the valid values.
 func ValidateFirewallBackend(value string) error {
 	switch value {
 	case "", BackendIptables, BackendNftables:
 		return nil
 	}
-	return fmt.Errorf("invalid firewall_backend %q: use %q or %q", value, BackendIptables, BackendNftables)
+	return &InvalidFirewallBackendError{Value: value}
 }
 
 // AccessMode returns the mode that the daemon applies the local rule set in.

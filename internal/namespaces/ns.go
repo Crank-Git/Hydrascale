@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -864,17 +865,22 @@ func (m *RealManager) TeardownHostAccess(nsName string, index int, infraSubnet s
 		return errors.Join(forwarding, nftables.DeleteTable(context.Background(), nsRunner{inner: m.runner(), ns: nsName}, access.NftFamily, access.NftTable))
 	}
 
-	_, errs := m.removeNamespaceNAT(nsName, nsVeth, nsIPRange)
+	_, errs := m.removeNamespaceNAT(nsName, nsVeth, nsIPRange, false)
 	return errors.Join(append([]error{forwarding}, errs...)...)
 }
 
 // removeNamespaceNAT deletes the three namespace-side iptables rules of host access and each
 // published port rule in both address families. It returns the number of rules that it
-// deleted and the failed deletes.
-func (m *RealManager) removeNamespaceNAT(nsName, nsVeth, nsIPRange string) (int, []error) {
+// deleted and the failed deletes. When wait is true, each iptables command carries -w, so
+// that it waits for the xtables lock.
+func (m *RealManager) removeNamespaceNAT(nsName, nsVeth, nsIPRange string, wait bool) (int, []error) {
 	var errs []error
 	count := 0
 	del := func(args ...string) {
+		if wait {
+			// The command name sits after "netns exec <namespace>".
+			args = slices.Insert(args, 4, "-w")
+		}
 		removed, err := m.deleteRuleCounted("ip", args...)
 		if removed {
 			count++

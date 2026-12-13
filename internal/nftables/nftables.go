@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -239,6 +241,14 @@ func ListRuleset(ctx context.Context, r execx.Runner) ([]byte, Ruleset, error) {
 	return list(ctx, r, "-j", "list", "ruleset")
 }
 
+// ErrNftMissing marks a Preflight failure because the host holds no nft program.
+// ErrNftTooOld marks a Preflight failure because nft is older than MinimumVersion.
+// Both are decided refusals: a restart does not change the program.
+var (
+	ErrNftMissing = errors.New("nft is missing")
+	ErrNftTooOld  = errors.New("nft is too old")
+)
+
 // Preflight checks that the host can run the nftables backend. It runs `nft --version`
 // and then `nft -c -f -` on PreflightScript. Preflight changes nothing on the host.
 // Preflight returns an error that names the missing program, the version that it found, or
@@ -246,10 +256,13 @@ func ListRuleset(ctx context.Context, r execx.Runner) ([]byte, Ruleset, error) {
 func Preflight(ctx context.Context, r Runner) error {
 	res, err := Version(ctx, r)
 	if err != nil {
+		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("the nftables backend needs nft, and nft is missing or does not run: %w: %w", ErrNftMissing, err)
+		}
 		return fmt.Errorf("the nftables backend needs nft, and nft is missing or does not run: %w", err)
 	}
 	if !res.Supported {
-		return fmt.Errorf("the nftables backend needs nft %s or later, and the host holds nft %s", res.Minimum, res.Found)
+		return fmt.Errorf("the nftables backend needs nft %s or later, and the host holds nft %s: %w", res.Minimum, res.Found, ErrNftTooOld)
 	}
 	if err := Check(ctx, r, PreflightScript); err != nil {
 		return fmt.Errorf("the kernel refuses the table of the nftables backend: %w", err)

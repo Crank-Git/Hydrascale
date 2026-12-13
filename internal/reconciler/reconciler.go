@@ -186,7 +186,9 @@ type Reconciler struct {
 	// and remover removes the rules of one backend that a namespace holds. The backend
 	// switch and Uninstall use both. New sets them for a Reconciler that drives the live host.
 	otherWriters func(backend string) []ChainWriter
-	remover      NamespaceRuleRemover
+	// backendStatePath is the file that names the backend that wrote the rules last.
+	backendStatePath string
+	remover          NamespaceRuleRemover
 
 	// access6 writes the IPv6 chains, and ipv6 writes the IPv6 path of each namespace.
 	// New sets both for a Reconciler that drives the live host. ipv6State holds the last

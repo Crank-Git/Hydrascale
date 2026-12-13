@@ -197,7 +197,9 @@ func (m *RealManager) removeIptablesRules(nsName, infraSubnet string) (int, erro
 	var errs []error
 	count := 0
 	del := func(name string, args ...string) {
-		removed, err := m.deleteRuleCounted(name, args...)
+		// -w makes the command wait for the xtables lock, so that a lock that another
+		// program holds does not fail the delete.
+		removed, err := m.deleteRuleCounted(name, append([]string{"-w"}, args...)...)
 		if removed {
 			count++
 		}
@@ -217,6 +219,6 @@ func (m *RealManager) removeIptablesRules(nsName, infraSubnet string) (int, erro
 	if err != nil {
 		return count, errors.Join(append(errs, err)...)
 	}
-	n, nsErrs := m.removeNamespaceNAT(nsName, nsVeth, nsIPRange)
+	n, nsErrs := m.removeNamespaceNAT(nsName, nsVeth, nsIPRange, true)
 	return count + n, errors.Join(append(errs, nsErrs...)...)
 }

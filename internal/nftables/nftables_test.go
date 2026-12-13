@@ -3,6 +3,7 @@ package nftables
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -232,5 +233,35 @@ func TestDeleteTableRunsTheDeleteCommandAndTreatsAnAbsentTableAsSuccess(t *testi
 	rec.Script(execx.Result{Output: []byte("Error: Operation not permitted\n"), Err: errors.New("exit status 1")}, "nft", "delete", "table", "inet", "hydrascale")
 	if err := DeleteTable(context.Background(), rec, "inet", "hydrascale"); err == nil {
 		t.Error("DeleteTable hid a failure")
+	}
+}
+
+func TestPreflightMarksAMissingNftAndAnOldNftForTheRefusal(t *testing.T) {
+	rec := execx.NewRecorder(t)
+	scriptPreflight(rec, "", &exec.Error{Name: "nft", Err: exec.ErrNotFound}, "", nil)
+	if err := Preflight(context.Background(), rec); !errors.Is(err, ErrNftMissing) {
+		t.Errorf("Preflight error = %v, want ErrNftMissing", err)
+	}
+
+	rec = execx.NewRecorder(t)
+	scriptPreflight(rec, "nftables v0.9.3 (Topsy)\n", nil, "", nil)
+	if err := Preflight(context.Background(), rec); !errors.Is(err, ErrNftTooOld) {
+		t.Errorf("Preflight error = %v, want ErrNftTooOld", err)
+	}
+}
+
+func TestPreflightMarksNeitherSentinelForAnNftThatFailsToRunOrAKernelRefusal(t *testing.T) {
+	rec := execx.NewRecorder(t)
+	scriptPreflight(rec, "", errors.New("signal: killed"), "", nil)
+	err := Preflight(context.Background(), rec)
+	if err == nil || errors.Is(err, ErrNftMissing) || errors.Is(err, ErrNftTooOld) {
+		t.Errorf("Preflight error = %v, want an error with no sentinel", err)
+	}
+
+	rec = execx.NewRecorder(t)
+	scriptPreflight(rec, realVersion, nil, "Error: Operation not supported", errors.New("exit status 1"))
+	err = Preflight(context.Background(), rec)
+	if err == nil || errors.Is(err, ErrNftMissing) || errors.Is(err, ErrNftTooOld) {
+		t.Errorf("Preflight error = %v, want an error with no sentinel", err)
 	}
 }

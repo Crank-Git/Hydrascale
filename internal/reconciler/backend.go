@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -229,9 +231,11 @@ func (r *Reconciler) SwitchBackend() error {
 	defer cancel()
 
 	iptablesHeld, nftablesHeld, err := r.liveBackends(ctx)
-	if err != nil {
+	readFailed := err != nil
+	if readFailed {
 		// A failed read states nothing about the rules, so the daemon keeps the rules that
-		// it finds and the operator reads the cause.
+		// it finds and the operator reads the cause. It deletes no rule and records no
+		// backend, because it does not know which rules the host holds.
 		r.emit("teardown.failed", "", "read the backend of the live rules: "+err.Error())
 	}
 	current := r.FirewallBackend()
@@ -243,9 +247,17 @@ func (r *Reconciler) SwitchBackend() error {
 	if !oldHeld {
 		// A host that ran the iptables backend keeps the NAT rules after a stop, and the
 		// chains are gone. The switch removes those rules even then.
-		if old == config.BackendIptables {
-			r.removeLeftoverIptablesRules(old, current)
+		// It runs once for each switch: the state file names the backend that wrote the
+		// rules last, and a start that finds the file at the current backend runs nothing.
+		if readFailed {
+			return nil
 		}
+		if old == config.BackendIptables && r.leftoverRemovalDue() {
+			if !r.removeLeftoverIptablesRules(old, current) {
+				return nil
+			}
+		}
+		r.recordBackend(current)
 		return nil
 	}
 
@@ -253,8 +265,8 @@ func (r *Reconciler) SwitchBackend() error {
 		r.emit("access.write_failed", "", fmt.Sprintf("switch from %s to %s: %v", old, current, err))
 		// Only the old rules stay: the rules that the failed write left are removed.
 		r.removeNewBackendRules(ctx, current)
-		return &SwitchError{Err: fmt.Errorf("switch the firewall backend from %s to %s: the write of the %s rules failed, and the %s rules stay in place: %w",
-			old, current, current, old, err)}
+		return fmt.Errorf("switch the firewall backend from %s to %s: the write of the %s rules failed, and the %s rules stay in place: %w",
+			old, current, current, old, err)
 	}
 
 	names, err := r.liveNamespaces()
@@ -269,6 +281,7 @@ func (r *Reconciler) SwitchBackend() error {
 	// The new rules hold the reachability, so a failed removal does not stop the daemon.
 	// The next start reads the old rules again and retries the removal.
 	_ = r.reportTeardown("", errs)
+	r.recordBackend(current)
 	if count > 0 {
 		r.emit("access.backend_switched", "", fmt.Sprintf("from %s to %s, removed %d rules", old, current, count))
 	}
@@ -279,8 +292,8 @@ func (r *Reconciler) SwitchBackend() error {
 // namespace when the host holds no chain of the iptables backend. It deletes each exact
 // rule, and it counts a rule only when the delete removed one. It records
 // access.backend_switched when the count is above 0. A host with no iptables program holds
-// no such rule.
-func (r *Reconciler) removeLeftoverIptablesRules(old, current string) {
+// no such rule. It returns false when a step failed, so that the next start tries again.
+func (r *Reconciler) removeLeftoverIptablesRules(old, current string) bool {
 	names, err := r.liveNamespaces()
 	var errs []error
 	if err != nil {
@@ -294,16 +307,52 @@ func (r *Reconciler) removeLeftoverIptablesRules(old, current string) {
 	if count > 0 {
 		r.emit("access.backend_switched", "", fmt.Sprintf("from %s to %s, removed %d rules", old, current, count))
 	}
+	return len(errs) == 0
 }
 
-// SwitchError marks the error of a failed backend switch. The daemon exits with status 78
-// for it, because a restart repeats the same failure.
-type SwitchError struct {
-	Err error
+// SetBackendStatePath sets the file that records the backend that wrote the rules last.
+// A Reconciler with no path records nothing, and it treats the file as absent.
+func (r *Reconciler) SetBackendStatePath(path string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.backendStatePath = path
 }
 
-func (e *SwitchError) Error() string { return e.Err.Error() }
-func (e *SwitchError) Unwrap() error { return e.Err }
+// leftoverRemovalDue reports whether the removal of the leftover iptables rules runs now.
+// It runs when the state file names iptables and when the file is absent or unreadable,
+// which is the case for an upgrade from a version that wrote no file. A file that names
+// nftables means that the removal already ran for this switch.
+func (r *Reconciler) leftoverRemovalDue() bool {
+	r.mu.Lock()
+	path := r.backendStatePath
+	r.mu.Unlock()
+	if path == "" {
+		return true
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return true
+	}
+	return strings.TrimSpace(string(data)) != config.BackendNftables
+}
+
+// recordBackend writes the name of backend into the state file. The mode of the file is 0600. A failed write records access.write_failed and the
+// daemon continues, because the next start then runs the removal once more.
+func (r *Reconciler) recordBackend(backend string) {
+	r.mu.Lock()
+	path := r.backendStatePath
+	r.mu.Unlock()
+	if path == "" {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		r.emit("access.write_failed", "", "record the firewall backend: "+err.Error())
+		return
+	}
+	if err := os.WriteFile(path, []byte(backend+"\n"), 0o600); err != nil {
+		r.emit("access.write_failed", "", "record the firewall backend: "+err.Error())
+	}
+}
 
 // removeNewBackendRules deletes the rules that a failed write of backend left on the host:
 // the host rules and the rules of each namespace. A step that fails does not stop the

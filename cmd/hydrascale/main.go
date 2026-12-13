@@ -105,6 +105,10 @@ func versionCmd() *cobra.Command {
 	}
 }
 
+// backendStatePath is the file in the state directory of the daemon that names the backend
+// that wrote the rules last.
+const backendStatePath = "/var/lib/hydrascale/firewall-backend"
+
 func configPath() string {
 	if cfgFile != "" {
 		return cfgFile
@@ -178,6 +182,7 @@ func buildReconciler(cfg *config.Config, infraSubnet string, interval time.Durat
 	dm.FirewallBackend = backend
 	r := reconciler.New(configPath(), ns, dm, routing.NewRealManager(), interval, ha, infraSubnet,
 		reconciler.WithFirewallBackend(backend))
+	r.SetBackendStatePath(backendStatePath)
 	return r, ns, dm
 }
 
@@ -547,7 +552,7 @@ func serveCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := loadConfig()
 			if err != nil {
-				return fmt.Errorf("failed to load config: %w", err)
+				return configError(err)
 			}
 
 			// The preflight check of the nftables backend runs before any other work, so a
@@ -673,7 +678,7 @@ func serveCmd() *cobra.Command {
 			}()
 
 			if err := r.Loop(ctx); err != nil {
-				return loopError(err)
+				return err
 			}
 
 			// Graceful shutdown: stop all daemons

@@ -92,8 +92,8 @@ func TestRemoveNamespaceRulesRemovesTheIptablesRulesAndCollectsEveryFailure(t *t
 	// The first host delete fails, and the second reports an absent rule. The removal
 	// must continue and count the rules that it deleted.
 	f := &fakeRunner{results: map[string]execx.Result{
-		"iptables -D FORWARD -i " + hostVeth + " -j ACCEPT":                                      broken,
-		"iptables -D FORWARD -o " + hostVeth + " -m state --state RELATED,ESTABLISHED -j ACCEPT": absent,
+		"iptables -w -D FORWARD -i " + hostVeth + " -j ACCEPT":                                      broken,
+		"iptables -w -D FORWARD -o " + hostVeth + " -m state --state RELATED,ESTABLISHED -j ACCEPT": absent,
 	}}
 	// The namespace holds no published port, so the read of PREROUTING returns no rule.
 	m := &RealManager{Runner: f}
@@ -105,6 +105,12 @@ func TestRemoveNamespaceRulesRemovesTheIptablesRulesAndCollectsEveryFailure(t *t
 	// Two host nat deletes, two ip6tables deletes, and three namespace deletes succeed.
 	if want := 7; n != want {
 		t.Errorf("removed %d rules, want %d", n, want)
+	}
+	for _, call := range f.calls {
+		if strings.Contains(call, "iptables -D") || strings.Contains(call, "iptables -t nat -D") ||
+			strings.Contains(call, "ip6tables -D") || strings.Contains(call, "ip6tables -t nat -D") {
+			t.Errorf("the delete %q has no -w, so a held xtables lock fails it", call)
+		}
 	}
 	last := f.calls[len(f.calls)-1]
 	if !strings.Contains(last, "ip6tables") && !strings.Contains(last, "PREROUTING") {

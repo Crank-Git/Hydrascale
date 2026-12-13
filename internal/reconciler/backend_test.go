@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -160,17 +161,21 @@ func TestAFailedWriteKeepsTheOldRulesAndStopsTheDaemon(t *testing.T) {
 			t.Errorf("the error %q does not hold %q", err, want)
 		}
 	}
-	for _, call := range log.recorded() {
-		if call == "old.teardown" || call == "remove.iptables.ns-alpha" {
+	got := log.recorded()
+	for _, call := range got {
+		if call == "old.teardown" || strings.HasPrefix(call, "remove.iptables.") {
 			t.Errorf("the failed switch ran %q, so the old rules did not stay", call)
+		}
+	}
+	// The partial writes of the new backend are rolled back: the host table and the
+	// namespace tables.
+	for _, want := range []string{"new.teardown", "remove.nftables.ns-alpha"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("calls = %v, want %q to roll back the partial write", got, want)
 		}
 	}
 	if hasEvent(r, "access.backend_switched", "") {
 		t.Error("a failed switch recorded access.backend_switched")
-	}
-	var switchErr *SwitchError
-	if !errors.As(err, &switchErr) {
-		t.Errorf("the error %T is no *SwitchError", err)
 	}
 }
 
@@ -204,7 +209,7 @@ func TestTheLoopReturnsTheErrorOfAFailedSwitch(t *testing.T) {
 }
 
 func TestTheRemovalCollectsItsFailuresAndTheSwitchStillSucceeds(t *testing.T) {
-	r, ns, _, oldW, _ := switchFixture(t, config.BackendNftables, config.BackendIptables)
+	r, ns, _, oldW, log := switchFixture(t, config.BackendNftables, config.BackendIptables)
 	oldW.teardownErr = errors.New("iptables -X HYDRASCALE-FWD: chain in use")
 	ns.err = errors.New("ip netns exec: no such namespace")
 
@@ -216,8 +221,16 @@ func TestTheRemovalCollectsItsFailuresAndTheSwitchStillSucceeds(t *testing.T) {
 			t.Errorf("no teardown.failed holds %q: %v", want, r.Events())
 		}
 	}
-	if !hasEvent(r, "access.backend_switched", "from iptables to nftables") {
-		t.Errorf("the switch recorded no access.backend_switched: %v", r.Events())
+	// The removal runs each step although the first one fails.
+	got := log.recorded()
+	for _, want := range []string{"new.apply", "old.teardown", "remove.iptables.ns-alpha"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("calls = %v, want %q", got, want)
+		}
+	}
+	// Three rules of the chains and three rules of the namespace count as removed.
+	if !hasEvent(r, "access.backend_switched", "from iptables to nftables, removed 6 rules") {
+		t.Errorf("the switch recorded no access.backend_switched with 6 rules: %v", r.Events())
 	}
 }
 
@@ -400,5 +413,142 @@ func TestAReloadWithTheSameFirewallBackendRecordsNoEvent(t *testing.T) {
 	r.CheckBackendReload()
 	if hasEvent(r, "access.backend_reload_ignored", "") {
 		t.Errorf("events = %v", r.Events())
+	}
+}
+
+// useStateFile points r at a state file in a temporary directory. content "" leaves the
+// file absent. The test never touches /var/lib/hydrascale.
+func useStateFile(t *testing.T, r *Reconciler, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "firewall-backend")
+	if content != "" {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.SetBackendStatePath(path)
+	return path
+}
+
+func readState(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
+func countCalls(log *callLog, prefix string) int {
+	n := 0
+	for _, call := range log.recorded() {
+		if strings.HasPrefix(call, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
+func TestASecondNftablesStartRunsNoIptablesRemoval(t *testing.T) {
+	r, _, _, _, log := switchFixture(t, config.BackendNftables)
+	useStateFile(t, r, "nftables\n")
+
+	if err := r.SwitchBackend(); err != nil {
+		t.Fatalf("SwitchBackend: %v", err)
+	}
+	if got := log.recorded(); len(got) != 0 {
+		t.Errorf("calls = %v, want none for a state file at nftables", got)
+	}
+}
+
+func TestAnAbsentStateFileRunsTheIptablesRemovalOnceAndWritesTheFile(t *testing.T) {
+	r, _, _, _, log := switchFixture(t, config.BackendNftables)
+	path := useStateFile(t, r, "")
+
+	for i := 0; i < 2; i++ {
+		if err := r.SwitchBackend(); err != nil {
+			t.Fatalf("SwitchBackend: %v", err)
+		}
+	}
+	if got := countCalls(log, "remove.iptables."); got != 1 {
+		t.Errorf("the removal ran %d times, want once: %v", got, log.recorded())
+	}
+	if got := readState(t, path); got != config.BackendNftables {
+		t.Errorf("the state file holds %q, want nftables", got)
+	}
+}
+
+func TestAStateFileAtIptablesRunsTheIptablesRemoval(t *testing.T) {
+	r, _, _, _, log := switchFixture(t, config.BackendNftables)
+	path := useStateFile(t, r, "iptables\n")
+
+	if err := r.SwitchBackend(); err != nil {
+		t.Fatalf("SwitchBackend: %v", err)
+	}
+	if got := countCalls(log, "remove.iptables."); got != 1 {
+		t.Errorf("the removal ran %d times, want once", got)
+	}
+	if got := readState(t, path); got != config.BackendNftables {
+		t.Errorf("the state file holds %q, want nftables", got)
+	}
+}
+
+func TestAFailedReadOfTheLiveRulesRunsNoRemovalAndRecordsNoBackend(t *testing.T) {
+	r, _, _, _, log := switchFixture(t, config.BackendNftables)
+	path := useStateFile(t, r, "")
+	r.SetRunner(&scriptedRunner{results: map[string]execx.Result{
+		iptablesProbe: {Output: []byte("iptables: Resource temporarily unavailable"), Err: errors.New("exit status 4")},
+		nftProbe:      {Output: []byte(noTable), Err: errors.New("exit status 1")},
+	}})
+
+	if err := r.SwitchBackend(); err != nil {
+		t.Fatalf("SwitchBackend: %v", err)
+	}
+	if got := log.recorded(); len(got) != 0 {
+		t.Errorf("calls = %v, want no removal after a failed read", got)
+	}
+	if !hasEvent(r, "teardown.failed", "read the backend of the live rules") {
+		t.Errorf("events = %v, want teardown.failed for the read", r.Events())
+	}
+	if got := readState(t, path); got != "" {
+		t.Errorf("the state file holds %q, want it absent", got)
+	}
+}
+
+func TestAFailedLeftoverRemovalKeepsTheStateFileSoTheNextStartTriesAgain(t *testing.T) {
+	r, ns, _, _, _ := switchFixture(t, config.BackendNftables)
+	path := useStateFile(t, r, "iptables\n")
+	ns.err = errors.New("iptables: Resource temporarily unavailable")
+
+	if err := r.SwitchBackend(); err != nil {
+		t.Fatalf("SwitchBackend: %v", err)
+	}
+	if got := readState(t, path); got != config.BackendIptables {
+		t.Errorf("the state file holds %q, want iptables", got)
+	}
+}
+
+func TestAnIptablesStartWritesIptablesToTheStateFile(t *testing.T) {
+	r, _, _, _, _ := switchFixture(t, config.BackendIptables)
+	path := useStateFile(t, r, "nftables\n")
+
+	if err := r.SwitchBackend(); err != nil {
+		t.Fatalf("SwitchBackend: %v", err)
+	}
+	if got := readState(t, path); got != config.BackendIptables {
+		t.Errorf("the state file holds %q, want iptables", got)
+	}
+}
+
+func TestAFailedWriteLeavesTheStateFileAtTheOldBackend(t *testing.T) {
+	r, _, newW, _, _ := switchFixture(t, config.BackendNftables, config.BackendIptables)
+	path := useStateFile(t, r, "iptables\n")
+	newW.applyErr = errors.New("nft -f - failed")
+
+	if err := r.SwitchBackend(); err == nil {
+		t.Fatal("SwitchBackend returned no error")
+	}
+	if got := readState(t, path); got != config.BackendIptables {
+		t.Errorf("the state file holds %q, want iptables", got)
 	}
 }

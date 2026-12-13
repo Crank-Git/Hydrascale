@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -26,5 +28,31 @@ func TestTheCommandReconcilerDefaultsToIptables(t *testing.T) {
 	r, ns, dm := buildReconciler(cfg, "", time.Second, nil)
 	if r.FirewallBackend() != "iptables" || ns.FirewallBackend != "iptables" || dm.FirewallBackend != "iptables" {
 		t.Errorf("backends = %q %q %q, want iptables", r.FirewallBackend(), ns.FirewallBackend, dm.FirewallBackend)
+	}
+}
+
+// useConfig points the command at a configuration file with the backend nftables.
+func useConfig(t *testing.T, body string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	previous := cfgFile
+	cfgFile = path
+	t.Cleanup(func() { cfgFile = previous })
+}
+
+func TestNewReconcilerUsesTheBackendOfTheConfiguration(t *testing.T) {
+	useConfig(t, "firewall_backend: nftables\n")
+	if got := newReconciler().FirewallBackend(); got != "nftables" {
+		t.Errorf("newReconciler backend = %q, want nftables", got)
+	}
+}
+
+func TestUninstallReconcilerUsesTheBackendOfTheConfiguration(t *testing.T) {
+	useConfig(t, "firewall_backend: nftables\n")
+	if got := uninstallReconciler().FirewallBackend(); got != "nftables" {
+		t.Errorf("uninstallReconciler backend = %q, want nftables", got)
 	}
 }
