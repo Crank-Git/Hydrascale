@@ -67,10 +67,15 @@ type removerNS struct {
 	*mockNS
 	log *callLog
 	err error
+	// notFound is true when the namespace holds no rule to remove.
+	notFound bool
 }
 
 func (m *removerNS) RemoveNamespaceRules(backend, nsName, _ string) (int, error) {
 	m.log.add("remove." + backend + "." + nsName)
+	if m.notFound {
+		return 0, m.err
+	}
 	return 3, m.err
 }
 
@@ -193,13 +198,16 @@ func TestTheRemovalCollectsItsFailuresAndTheSwitchStillSucceeds(t *testing.T) {
 
 func TestNoSwitchRunsWhenTheHostHoldsNoRulesOfTheOtherBackend(t *testing.T) {
 	// The host holds the rules of the backend of the key only.
-	r, _, _, _, log := switchFixture(t, config.BackendNftables, config.BackendNftables)
+	r, ns, _, _, log := switchFixture(t, config.BackendNftables, config.BackendNftables)
+	ns.notFound = true
 
 	if err := r.SwitchBackend(); err != nil {
 		t.Fatalf("SwitchBackend: %v", err)
 	}
-	if got := log.recorded(); len(got) != 0 {
-		t.Errorf("calls = %v, want none", got)
+	for _, call := range log.recorded() {
+		if strings.HasSuffix(call, ".apply") || strings.HasSuffix(call, ".teardown") {
+			t.Errorf("the host holds no rule of the other backend, but the switch ran %q", call)
+		}
 	}
 	if hasEvent(r, "access.backend_switched", "") {
 		t.Error("the event list holds access.backend_switched")
@@ -220,6 +228,33 @@ func TestNoSwitchRunsOnAHostThatHoldsNoProgramOfTheOtherBackend(t *testing.T) {
 	}
 	if got := log.recorded(); len(got) != 0 {
 		t.Errorf("calls = %v, want none", got)
+	}
+}
+
+func TestTheSwitchRemovesLeftoverIptablesNATWhenNoChainRemains(t *testing.T) {
+	// A restart on the iptables backend left the NAT rules and removed the chains.
+	r, _, _, _, log := switchFixture(t, config.BackendNftables)
+
+	if err := r.SwitchBackend(); err != nil {
+		t.Fatalf("SwitchBackend: %v", err)
+	}
+	if !slices.Contains(log.recorded(), "remove.iptables.ns-alpha") {
+		t.Errorf("calls = %v, want the removal of the iptables rules of ns-alpha", log.recorded())
+	}
+	if !hasEvent(r, "access.backend_switched", "from iptables to nftables, removed 3 rules") {
+		t.Errorf("events = %v", r.Events())
+	}
+}
+
+func TestTheSwitchRecordsNoEventWhenNoLeftoverRuleExists(t *testing.T) {
+	r, ns, _, _, _ := switchFixture(t, config.BackendNftables)
+	ns.notFound = true
+
+	if err := r.SwitchBackend(); err != nil {
+		t.Fatalf("SwitchBackend: %v", err)
+	}
+	if hasEvent(r, "access.backend_switched", "") {
+		t.Errorf("a switch that removed nothing recorded an event: %v", r.Events())
 	}
 }
 
@@ -251,47 +286,28 @@ func TestShutdownRemovesTheNamespaceRulesOfTheRunningBackend(t *testing.T) {
 	}
 }
 
-// A Shutdown removes the namespace rules of the running backend on every stop, so the next
-// start on the iptables backend must write each of them again.
-func TestARestartOnTheIptablesBackendWritesTheNamespaceRulesAgain(t *testing.T) {
+// A Shutdown on the iptables backend leaves the namespace rules in place, so the next start
+// finds them and records no access.path_repaired for a rule that it did not lose.
+func TestARestartOnTheIptablesBackendRemovesNoNamespaceRule(t *testing.T) {
 	log := &callLog{}
 	ns := &removerNS{mockNS: newMockNS(), log: log}
 	nsName := ns.GetName("corp")
 	ns.namespaces[nsName] = true
-	dm := newMockDaemon()
-	dm.healthy["corp"] = true
-	dm.statusResult = statusWithPeer("corp.ts.net", "peer", "100.64.0.2")
-	r := New(writePublishConfig(t), ns, dm, newMockRouting(), time.Second, newHostAccessManager(t), "10.200.0.0/16")
+	r := New(writePublishConfig(t), ns, newMockDaemon(), newMockRouting(), time.Second, nil, "10.200.0.0/16")
 	r.SetChainWriter(&fakeChainWriter{})
-	var setups []publishCall
-	r.setupHostAccess = func(name string, _ int, _ string, publish []string, ipv6 bool) error {
-		setups = append(setups, publishCall{nsName: name, publish: publish, ipv6: ipv6})
-		return nil
-	}
 
 	if err := r.Shutdown(); err != nil {
 		t.Fatalf("Shutdown: %v", err)
 	}
-	if !slices.Contains(log.recorded(), "remove.iptables."+nsName) {
-		t.Fatalf("Shutdown removed no iptables rule of %s: %v", nsName, log.recorded())
+	for _, call := range log.recorded() {
+		if strings.HasPrefix(call, "remove.") {
+			t.Errorf("Shutdown on the iptables backend ran %q", call)
+		}
 	}
-
 	if err := r.Reconcile(); err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}
-	if !slices.Contains(ns.pathNames, nsName) {
-		t.Errorf("the first tick wrote no host NAT for %s: %v", nsName, ns.pathNames)
-	}
-	// The host access setup waits for a healthy tailscaled, which the first tick starts.
-	if err := r.Reconcile(); err != nil {
-		t.Fatalf("Reconcile: %v", err)
-	}
-	// The host NAT and the listen DNAT come from EnsureForwardPath. The namespace NAT, the
-	// DNS DNAT and the published ports come from the host access setup.
-	if !slices.Contains(ns.pathNames, nsName) {
-		t.Errorf("the first tick wrote no host NAT for %s: %v", nsName, ns.pathNames)
-	}
-	if len(setups) != 1 || setups[0].nsName != nsName || !slices.Equal(setups[0].publish, []string{"tcp/22"}) {
-		t.Errorf("the second tick wrote the namespace rules %+v, want one setup of %s with tcp/22", setups, nsName)
+	if got := pathEvents(r); len(got) != 0 {
+		t.Errorf("the restart recorded access.path_repaired: %+v", got)
 	}
 }

@@ -241,6 +241,11 @@ func (r *Reconciler) SwitchBackend() error {
 		oldHeld = nftablesHeld
 	}
 	if !oldHeld {
+		// A host that ran the iptables backend keeps the NAT rules after a stop, and the
+		// chains are gone. The switch removes those rules even then.
+		if old == config.BackendIptables {
+			r.removeLeftoverIptablesRules(old, current)
+		}
 		return nil
 	}
 
@@ -262,8 +267,31 @@ func (r *Reconciler) SwitchBackend() error {
 	// The new rules hold the reachability, so a failed removal does not stop the daemon.
 	// The next start reads the old rules again and retries the removal.
 	_ = r.reportTeardown("", errs)
-	r.emit("access.backend_switched", "", fmt.Sprintf("from %s to %s, removed %d rules", old, current, count))
+	if count > 0 {
+		r.emit("access.backend_switched", "", fmt.Sprintf("from %s to %s, removed %d rules", old, current, count))
+	}
 	return nil
+}
+
+// removeLeftoverIptablesRules deletes the iptables NAT rules that the daemon wrote for each
+// namespace when the host holds no chain of the iptables backend. It deletes each exact
+// rule, and it counts a rule only when the delete removed one. It records
+// access.backend_switched when the count is above 0. A host with no iptables program holds
+// no such rule.
+func (r *Reconciler) removeLeftoverIptablesRules(old, current string) {
+	names, err := r.liveNamespaces()
+	var errs []error
+	if err != nil {
+		errs = append(errs, fmt.Errorf("read the namespaces: %w", err))
+	}
+	count, removeErr := r.removeNamespaceRules(old, names)
+	if removeErr != nil {
+		errs = append(errs, removeErr)
+	}
+	_ = r.reportTeardown("", errs)
+	if count > 0 {
+		r.emit("access.backend_switched", "", fmt.Sprintf("from %s to %s, removed %d rules", old, current, count))
+	}
 }
 
 // writeNewBackend writes the host rules of the backend of the daemon, the host nat rules of

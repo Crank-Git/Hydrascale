@@ -1781,17 +1781,20 @@ func (r *Reconciler) Shutdown() error {
 			errs = append(errs, fmt.Errorf("remove the local rule chains: %w", err))
 		}
 	}
-	// The namespaces stay on the host after the daemon stops, so their nat rules go with the
-	// chains. The next start writes them again.
-	var nsNames []string
-	for _, state := range actual {
-		if state.NsExists {
-			nsNames = append(nsNames, state.NsName)
+	// The nftables backend keeps one table in each namespace, and the table goes with the
+	// daemon. The iptables backend removes no namespace rule here: the namespaces stay on the
+	// host, and a removed rule would read as a lost rule at the next start.
+	if r.FirewallBackend() == config.BackendNftables {
+		var nsNames []string
+		for _, state := range actual {
+			if state.NsExists {
+				nsNames = append(nsNames, state.NsName)
+			}
 		}
-	}
-	sort.Strings(nsNames)
-	if _, err := r.removeNamespaceRules(r.FirewallBackend(), nsNames); err != nil {
-		errs = append(errs, err)
+		sort.Strings(nsNames)
+		if _, err := r.removeNamespaceRules(config.BackendNftables, nsNames); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	if r.ha != nil {
 		if err := r.ha.TeardownAll(); err != nil {
