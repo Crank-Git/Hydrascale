@@ -1,14 +1,14 @@
 {
-  "pluginVersion": "0.17.0",
+  "pluginVersion": "0.21.0",
   "concurrency": 2,
   "batchSize": 4,
   "runLength": {
-    "mode": "batches",
-    "count": 1,
-    "note": "Session of 2026-10-09: Epic 16 (#462) only."
+    "mode": "issues",
+    "value": 6,
+    "note": "Session of 2026-12-13: #490 to #495 from the networking research spike."
   },
   "prGranularity": "batch",
-  "prAuthority": "batch-review",
+  "prAuthority": "autonomous",
   "planReview": false,
   "reviewWipLimit": 2,
   "branchModel": "dev-and-live",
@@ -25,7 +25,10 @@
     "format": "go vet ./... passes and gofmt -l . prints nothing before a pull request opens.",
     "race": "go test -race ./... is the local gate on every issue.",
     "ste": "Every comment, pull request body, and code comment follows .claude/rules/ste.md.",
-    "spec": "docs/specs/spec.md gets a dated Changelog line for every scope decision."
+    "spec": "docs/specs/spec.md gets a dated Changelog line for every scope decision.",
+    "e2e": "A change to namespaces, iptables, routing, or DNS passes a check on the test host (mars) before its pull request is ready. Only one agent uses the test host at a time.",
+    "commitStyle": "Imperative subject, 72 characters or fewer, as CLAUDE.md states.",
+    "docs": "A change of operator-visible behaviour updates the documentation site."
   },
   "localChecks": [
     "go build ./...",
@@ -51,5 +54,6 @@
     "repo": "Hydrascale",
     "interface": "cli"
   },
-  "prAuthorityNote": "Sub-merges into the integration branch are the PM's. The batch PR into dev merges only after the operator says go in the session, after the test host verification."
+  "prAuthorityNote": "Session of 2026-12-13: the operator chose autonomous. The PM merges batch PRs into dev. Promotion to main stays with the operator.",
+  "version": 1
 }
