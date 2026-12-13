@@ -1460,7 +1460,9 @@ func (r *Reconciler) reportNotAuthenticated(actual map[string]*TailnetState, for
 // namespace again. Risk R7 names this. ensureForwardPath runs on a namespace that already
 // exists, so the repair arrives on the next tick.
 func (r *Reconciler) ensureForwardPath(desired map[string]config.Tailnet, actual map[string]*TailnetState) {
-	if r.path == nil {
+	// With the backend nftables, the host table holds the forward path, and the table write of
+	// the same tick repairs it (FR-nft-40, FR-nft-41).
+	if r.path == nil || r.FirewallBackend() == config.BackendNftables {
 		return
 	}
 	for id := range desired {

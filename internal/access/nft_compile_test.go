@@ -2,6 +2,7 @@ package access
 
 import (
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,6 +13,10 @@ func nftTestTopology() NftTopology {
 		Devices:    map[string]string{"alpha": "vh0a0a0a0a0a0a", "beta": "vh0b0b0b0b0b0b"},
 		DNSAddress: "127.0.0.53:5354",
 		Ports:      map[string]int{"alpha": 41642},
+		NAT: map[string]NftNAT{
+			"alpha": {Source: "10.200.0.2/30", Address: "10.200.0.2", Prefix6: "fd5c:9a3e:7b10:1::/64", Address6: "fd5c:9a3e:7b10:1::2"},
+			"beta":  {Source: "10.200.0.6/30", Address: "10.200.0.6", Prefix6: "fd5c:9a3e:7b10:2::/64", Address6: "fd5c:9a3e:7b10:2::2"},
+		},
 	}
 }
 
@@ -56,6 +61,13 @@ add rule inet hydrascale input iifname "vh0b0b0b0b0b0b" icmpv6 type nd-neighbor-
 add rule inet hydrascale input iifname "vh0b0b0b0b0b0b" icmpv6 type nd-neighbor-advert accept
 add rule inet hydrascale input iifname "vh0a0a0a0a0a0a" accept
 add rule inet hydrascale input iifname "vh*" drop
+add chain inet hydrascale prerouting { type nat hook prerouting priority dstnat; policy accept; }
+add rule inet hydrascale prerouting counter comment "hydrascale:` + c.Fingerprint() + `"
+add rule inet hydrascale prerouting iifname != "vh*" fib daddr type local udp dport 41642 dnat ip to 10.200.0.2:41642
+add chain inet hydrascale postrouting { type nat hook postrouting priority srcnat; policy accept; }
+add rule inet hydrascale postrouting counter comment "hydrascale:` + c.Fingerprint() + `"
+add rule inet hydrascale postrouting ip saddr 10.200.0.0/30 masquerade
+add rule inet hydrascale postrouting ip saddr 10.200.0.4/30 masquerade
 `
 	if got := c.Script(); got != want {
 		t.Errorf("script =\n%s\nwant\n%s", got, want)
@@ -466,5 +478,55 @@ func TestTheNftCompilerDeniesAPathThatNoRuleAllows(t *testing.T) {
 	p = packet{iif: "docker0", oif: "eth0", proto: "tcp", dport: 22, dst: "8.8.8.8"}
 	if got := evalNft(t, c.Forward, p); got.result != "pass" {
 		t.Errorf("a packet that touches no veth device = %+v, want pass", got)
+	}
+}
+
+func TestCompileNftWritesTheNATRulesOfTheHostForBothFamilies(t *testing.T) {
+	topo := nftTestTopology()
+	topo.IPv6 = &NftIPv6{}
+	c := mustNft(t, RuleSet{}, topo)
+
+	wantPost := []string{
+		"ip saddr 10.200.0.0/30 masquerade",
+		"ip6 saddr fd5c:9a3e:7b10:1::/64 masquerade",
+		"ip saddr 10.200.0.4/30 masquerade",
+		"ip6 saddr fd5c:9a3e:7b10:2::/64 masquerade",
+	}
+	if !slices.Equal(c.Postrouting, wantPost) {
+		t.Errorf("postrouting = %q, want %q", c.Postrouting, wantPost)
+	}
+	wantPre := []string{
+		`iifname != "vh*" fib daddr type local udp dport 41642 dnat ip to 10.200.0.2:41642`,
+		`iifname != "vh*" fib daddr type local udp dport 41642 dnat ip6 to [fd5c:9a3e:7b10:1::2]:41642`,
+	}
+	if !slices.Equal(c.Prerouting, wantPre) {
+		t.Errorf("prerouting = %q, want %q", c.Prerouting, wantPre)
+	}
+}
+
+func TestCompileNftWritesNoNATRuleForATailnetWithNoNATFacts(t *testing.T) {
+	topo := nftTestTopology()
+	topo.NAT = nil
+	c := mustNft(t, RuleSet{}, topo)
+	if len(c.Prerouting)+len(c.Postrouting) != 0 {
+		t.Errorf("NAT rules = %q %q, want none", c.Prerouting, c.Postrouting)
+	}
+}
+
+func TestCompileNftRejectsANATSourceThatIsNotACIDRNetwork(t *testing.T) {
+	topo := nftTestTopology()
+	topo.NAT["alpha"] = NftNAT{Source: "not-a-network"}
+	if _, err := CompileNft(RuleSet{}, topo); err == nil {
+		t.Error("CompileNft accepted an invalid NAT source")
+	}
+}
+
+func TestCompileNftChangesTheFingerprintWhenANATRuleChanges(t *testing.T) {
+	a := mustNft(t, RuleSet{}, nftTestTopology())
+	topo := nftTestTopology()
+	topo.NAT["alpha"] = NftNAT{Source: "10.200.0.10/30", Address: "10.200.0.10"}
+	b := mustNft(t, RuleSet{}, topo)
+	if a.Fingerprint() == b.Fingerprint() {
+		t.Error("the fingerprint ignores the NAT rules")
 	}
 }

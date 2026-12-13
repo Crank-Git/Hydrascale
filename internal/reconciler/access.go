@@ -8,6 +8,7 @@ import (
 
 	"hydrascale/internal/access"
 	"hydrascale/internal/config"
+	"hydrascale/internal/namespaces"
 	"hydrascale/internal/nftables"
 )
 
@@ -97,7 +98,18 @@ func (r *Reconciler) compileNft(in accessInput) (access.Compiled, error) {
 	if err != nil {
 		return access.Compiled{}, fmt.Errorf("IPv6: %w", err)
 	}
-	topo := access.NftTopology{Devices: in.devices, DNSAddress: in.dnsAddress, Ports: in.ports}
+	topo := access.NftTopology{Devices: in.devices, DNSAddress: in.dnsAddress, Ports: in.ports,
+		NAT: make(map[string]access.NftNAT, len(in.devices))}
+	for id := range in.devices {
+		index := namespaces.VethIndex(namespaces.GetNamespaceName(id))
+		_, source, _, address, err := namespaces.VethIPs(r.infraSubnet, index)
+		if err != nil {
+			return access.Compiled{}, fmt.Errorf("NAT rules of %s: %w", id, err)
+		}
+		_, nsIP6, _, prefix6 := namespaces.VethIPv6(index)
+		topo.NAT[id] = access.NftNAT{Source: source, Address: address, Prefix6: prefix6,
+			Address6: strings.TrimSuffix(nsIP6, "/64")}
+	}
 	if plan.mode != "" {
 		topo.IPv6 = &access.NftIPv6{HostPrefixes: plan.topo.HostPrefixes, GuardedUpstreams: plan.topo.GuardedUpstreams}
 	}
