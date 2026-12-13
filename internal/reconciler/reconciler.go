@@ -109,6 +109,9 @@ type Event struct {
 type Reconciler struct {
 	// notAuthenticated holds the last tailnet.not_authenticated message of each tailnet.
 	notAuthenticated map[string]string
+	// forwardingFailure holds the error text of the last failed net.ipv4.ip_forward write.
+	// It is empty after a write that worked.
+	forwardingFailure string
 
 	configPath  string
 	ns          namespaces.Manager
@@ -1334,9 +1337,20 @@ func (r *Reconciler) ensureHostForwarding() error {
 	}
 	changed, err := r.hostForwarding.EnsureHostForwarding()
 	if err != nil {
-		r.emit("access.write_failed", "", err.Error())
+		// A host with a read-only /proc/sys fails on each tick. One event for one error
+		// text keeps the failure from pushing every other event out of the buffer.
+		r.mu.Lock()
+		same := r.forwardingFailure == err.Error()
+		r.forwardingFailure = err.Error()
+		r.mu.Unlock()
+		if !same {
+			r.emit("access.write_failed", "", err.Error())
+		}
 		return err
 	}
+	r.mu.Lock()
+	r.forwardingFailure = ""
+	r.mu.Unlock()
 	if changed {
 		r.emit("access.host_forwarding", "", "set net.ipv4.ip_forward to 1")
 	}
@@ -1344,7 +1358,9 @@ func (r *Reconciler) ensureHostForwarding() error {
 }
 
 // reportNotAuthenticated records tailnet.not_authenticated for each tailnet that waits for
-// a login. When the daemon could not set net.ipv4.ip_forward, the message names the sysctl,
+// a login. It records tailnet.starting for a tailnet in the state starting when the daemon
+// could not set net.ipv4.ip_forward, because tailscaled reports NoState while the host does
+// not forward. See issue #494. When the daemon could not set net.ipv4.ip_forward, the message names the sysctl,
 // because a host that does not forward keeps the tailnet from reaching its control server.
 // It records an event again only when the message changes, so a tailnet that waits for a
 // login does not fill the event log on each tick.
@@ -1354,12 +1370,19 @@ func (r *Reconciler) reportNotAuthenticated(actual map[string]*TailnetState, for
 		if r.notAuthenticated == nil {
 			r.notAuthenticated = make(map[string]string)
 		}
-		if state.Health != "not authenticated" {
+		eventType := "tailnet.not_authenticated"
+		var msg string
+		switch {
+		case state.Health == "not authenticated":
+			msg = "tailscaled reports " + state.BackendState + ", so it waits for a login"
+		case state.Health == "starting" && forwardingErr != nil:
+			eventType = "tailnet.starting"
+			msg = "tailscaled reports " + state.BackendState + ", so it has not started"
+		default:
 			delete(r.notAuthenticated, id)
 			r.mu.Unlock()
 			continue
 		}
-		msg := "tailscaled reports " + state.BackendState + ", so it waits for a login"
 		if forwardingErr != nil {
 			msg += "; the daemon could not set net.ipv4.ip_forward: " + forwardingErr.Error()
 		}
@@ -1367,7 +1390,7 @@ func (r *Reconciler) reportNotAuthenticated(actual map[string]*TailnetState, for
 		r.notAuthenticated[id] = msg
 		r.mu.Unlock()
 		if !same {
-			r.emit("tailnet.not_authenticated", id, msg)
+			r.emit(eventType, id, msg)
 		}
 	}
 }

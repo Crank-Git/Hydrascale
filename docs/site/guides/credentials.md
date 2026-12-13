@@ -43,6 +43,8 @@ The auth key joins a new node to a tailnet. The daemon reads it in this order:
 
 1. The environment variable `HYDRASCALE_AUTHKEY_<ID>`.
 2. The key `auth_key` of the tailnet in the secrets file.
+3. The key `auth_key` of the tailnet in the configuration file. The daemon uses it only
+   when the two sources above hold no key, for example after a failed migration.
 
 The control API route `POST /api/tailnet/add` writes the key it receives into the secrets
 file at mode `0600`. The route never writes the key into the configuration file.

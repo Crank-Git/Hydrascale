@@ -64,7 +64,10 @@ sudo journalctl -u hydrascale -n 50 | grep tailnet.not_authenticated
 ```
 
 The daemon sets `net.ipv4.ip_forward` on each tick. If the message names that sysctl, the
-write failed, and the namespace cannot reach the control server. Read the matching
+write failed, and the namespace cannot reach the control server. A tailnet in the state
+`starting` can show the same cause: when the write failed, the daemon records the event
+`tailnet.starting` with a message that names the sysctl. The daemon records the
+`access.write_failed` event once for one error text. Read the matching
 `access.write_failed` event for the reason. Two examples are a read-only `/proc/sys` in a
 container, and a security module that denies the write.
 

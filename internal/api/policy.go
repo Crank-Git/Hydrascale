@@ -218,12 +218,13 @@ func (s *Server) handlePolicyCredentials(w http.ResponseWriter, r *http.Request)
 		http.Error(w, fmt.Sprintf("failed to read the secrets file: %v", err), http.StatusInternalServerError)
 		return
 	}
-	cred := secrets.Tailnet{
-		TailscaleOAuthClientID:     req.TailscaleOAuthClientID,
-		TailscaleOAuthClientSecret: req.TailscaleOAuthClientSecret,
-		HeadscaleAPIKey:            req.HeadscaleAPIKey,
-		HeadscaleAddress:           req.HeadscaleAddress,
-	}
+	// The route owns the four policy fields alone. The entry also holds the auth key of the
+	// tailnet, and a save of the policy credentials must keep it.
+	cred := store.Tailnets[target.id]
+	cred.TailscaleOAuthClientID = req.TailscaleOAuthClientID
+	cred.TailscaleOAuthClientSecret = req.TailscaleOAuthClientSecret
+	cred.HeadscaleAPIKey = req.HeadscaleAPIKey
+	cred.HeadscaleAddress = req.HeadscaleAddress
 	store.Tailnets[target.id] = cred
 	if err := secrets.Save(target.secretsFile, store); err != nil {
 		http.Error(w, fmt.Sprintf("failed to write the secrets file: %v", err), http.StatusInternalServerError)

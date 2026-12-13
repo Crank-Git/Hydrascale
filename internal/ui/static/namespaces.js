@@ -51,7 +51,7 @@ function stateOf(status, detail, id, removing) {
   if (status.error_states && status.error_states[id]) {
     return { word: "error", tone: "crit" };
   }
-  if (detail && detail.backend_state === "NeedsLogin") {
+  if (detail && (detail.backend_state === "NeedsLogin" || detail.backend_state === "NeedsMachineAuth")) {
     return { word: "not authenticated", tone: "warn" };
   }
   if (status.paused_states && status.paused_states[id]) {

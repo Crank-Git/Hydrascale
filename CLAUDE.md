@@ -91,8 +91,10 @@ call is untestable and it is rejected in review.
 
 ### Firewall
 
-The key `firewall_backend` selects one of two backends. The values are `iptables` and
-`nftables`, and the default is `iptables`. The daemon reads the key when it starts.
+The `nftables` backend and the key `firewall_backend` are planned (#490,
+`docs/specs/features/19-nftables-backend.md`). Today the daemon uses `iptables` only, and
+no code reads `firewall_backend`. When the plan ships, the key selects one of two
+backends. The values are `iptables` and `nftables`, and the default is `iptables`.
 
 **The `iptables` backend.** The daemon owns the chains `HYDRASCALE-FWD` and
 `HYDRASCALE-OUT`, and one jump rule into each of `FORWARD` and `INPUT`. It writes no other
@@ -102,7 +104,7 @@ position 1 after the daemon starts. The reconciler therefore reads the position 
 tick, records the event `access.jump_displaced` when the position changes, and writes the
 jump rule again when the parent chain holds none. It moves no rule of the operator.
 
-**The `nftables` backend.** The daemon owns the table `inet hydrascale` on the host and in
+**The planned `nftables` backend.** The daemon will own the table `inet hydrascale` on the host and in
 each namespace, and it changes no other table. It writes the table with `nft -f` in one
 transaction and reads it back with `nft -j list table`. The filter chains have the priority
 `-10`, so they run before the filter chains of Docker and of `iptables-nft`. An `accept` in

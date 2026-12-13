@@ -58,8 +58,9 @@ type Tailnet struct {
 	ExitNode string `yaml:"exit_node,omitempty"`
 	// AuthKey carries the tag json:"-", because GET /api/status encodes this struct and
 	// returned the key to every caller of the control socket. See SA-1.
-	// The loader reads AuthKey for the migration only. MigrateAuthKeys moves the key to
-	// the secrets file, and no route writes it here.
+	// MigrateAuthKeys moves the key to the secrets file, and no route writes it here.
+	// ResolveAuthKey still falls back to this key when the environment variable and the
+	// secrets file hold none, so a failed migration does not stop a tailnet.
 	AuthKey    string `yaml:"auth_key,omitempty" json:"-"`
 	HostAccess *bool  `yaml:"host_access,omitempty"`
 	ControlURL string `yaml:"control_url,omitempty"`
