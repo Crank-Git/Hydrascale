@@ -549,7 +549,12 @@ func serveCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "serve",
 		Short: "Start Hydrascale in daemon mode (continuous reconciliation)",
+		// main prints the error once, so cobra prints none.
+		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// Cobra parsed the arguments already. A runtime failure is not a usage mistake, so
+			// the help text would only bury the reason in the journal.
+			cmd.SilenceUsage = true
 			cfg, err := loadConfig()
 			if err != nil {
 				return configError(err)
