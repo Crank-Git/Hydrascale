@@ -267,13 +267,68 @@ draft. Each answer is a decision:
   environment holds no other new variable.
 - **FR-nft-49** — With the backend `iptables`, the daemon sets no `TS_DEBUG_FIREWALL_MODE`.
   The `tailscaled` of a namespace keeps its default.
-- **FR-nft-50** — After the start of `tailscaled`, the daemon reads the tables of the
-  namespace with `ip netns exec <namespace> nft -j list tables`. When the namespace holds
-  no table that `tailscaled` wrote in the mode `nftables`, the daemon records the event
-  `access.tailscaled_mode` with the tables that it found. The daemon continues, because
-  the table `inet hydrascale` does not depend on the mode of `tailscaled`.
-- **FR-nft-51** — The daemon reads the tables of `tailscaled` and never writes one. The
+- **FR-nft-50** — When `tailscaled` reaches the state `Running`, the daemon reads the
+  namespace with `ip netns exec <namespace> nft -j list ruleset`. When no rule of a chain
+  `ts-*` is a native nftables rule, the daemon records the event `access.tailscaled_mode`
+  with the tables that it found. The daemon continues, because the table
+  `inet hydrascale` does not depend on the mode of `tailscaled`. The daemon records the
+  event once for each namespace and each process.
+- **FR-nft-51** — The daemon reads the ruleset of the namespace and never writes a table of `tailscaled`. The
   sub-issue of FR-nft-50 records the table names that the pinned Tailscale version writes.
+
+### The tables that the pinned Tailscale writes
+
+The test host `mars` runs Tailscale 1.106.5 (`tailscaled --version`), with nft 1.0.9. The
+worker started `tailscaled` with `TS_DEBUG_FIREWALL_MODE=nftables` and read the namespace
+`ns-havoc` on 2026-12-13.
+
+In the mode `nftables`, `tailscaled` writes no table of its own. It writes its chains into
+the tables that `iptables-nft` uses, with the same names. `ip nat`, `ip filter`,
+`ip6 filter`, and `ip6 nat` each hold the chains `ts-postrouting`, `ts-forward`, and
+`ts-input`. The mode `iptables-nft`
+writes the same table names, so the names do not tell the two modes apart.
+
+The rules tell them apart. `iptables-nft` writes the targets `MARK` and `MASQUERADE` as
+`xt` expressions. In the mode `nftables`, `tailscaled` writes the expressions `mangle` and
+`masquerade`, and no rule holds an `xt` expression. The daemon reads
+`nft -j list ruleset` and uses this difference. The test `tailscaled_mode_test.go` holds
+both forms.
+
+`ip netns exec ns-havoc nft list tables`, with `TS_DEBUG_FIREWALL_MODE=nftables`:
+
+```
+table ip nat
+table ip filter
+table ip6 filter
+table ip6 nat
+table ip mangle
+table ip6 mangle
+```
+
+`ip netns exec ns-havoc nft list chain ip filter ts-forward`, with the same variable:
+
+```
+table ip filter {
+	chain ts-forward {
+		iifname "tailscale0*" counter packets 0 bytes 0 meta mark set meta mark & 0xff04ffff | 0x00040000
+		meta mark & 0x00ff0000 == 0x00040000 counter packets 0 bytes 0 accept
+		oifname "tailscale0*" ip saddr 100.64.0.0/10 counter packets 0 bytes 0 drop
+		oifname "tailscale0*" counter packets 0 bytes 0 accept
+	}
+}
+```
+
+Without the variable, the same chain holds `-j MARK --set-xmark` as an `xt` expression,
+and `iptables -S` in the namespace prints each rule of the chain.
+
+The namespace still shows the chains of `tailscaled` to `iptables -S`. The output holds
+`-N ts-forward`, `-N ts-input`, `-A INPUT -j ts-input`, and `-A FORWARD -j ts-forward`.
+These lines are the nftables chains, and `iptables-nft` reads them as chains. It cannot
+read their rules, and it prints `Error: meta sreg is not an immediate` on the first
+`iptables -S`. The namespace holds no rule that `iptables` wrote for Tailscale.
+
+The daemon checks the namespace once, when `tailscaled` reaches the state `Running`,
+because `tailscaled` writes its chains after it connects.
 
 ### The backend switch
 

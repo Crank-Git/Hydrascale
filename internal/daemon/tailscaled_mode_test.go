@@ -31,9 +31,17 @@ func modeManager(t *testing.T, backend, ruleset string) (*RealManager, *[]record
 	return m, &events, base
 }
 
-const onlyHydrascale = `{"nftables":[{"table":{"family":"inet","name":"hydrascale"}}]}`
-const withTailscale = `{"nftables":[{"table":{"family":"inet","name":"hydrascale"}},` +
-	`{"table":{"family":"ip","name":"ts-filter"}},{"table":{"family":"ip","name":"ts-nat"}}]}`
+const noTailscaled = `{"nftables":[{"table":{"family":"inet","name":"hydrascale"}}]}`
+const tables = `{"table":{"family":"inet","name":"hydrascale"}},{"table":{"family":"ip","name":"filter"}}`
+
+// withNative holds a rule of tailscaled with a native mark expression, as the mode
+// nftables writes it.
+const withNative = `{"nftables":[` + tables + `,{"rule":{"family":"ip","table":"filter","chain":"ts-forward",` +
+	`"expr":[{"match":{}},{"counter":{}},{"mangle":{}}]}}]}`
+
+// withXT holds the same rule as the mode iptables-nft writes it: an xt target.
+const withXT = `{"nftables":[` + tables + `,{"rule":{"family":"ip","table":"filter","chain":"ts-forward",` +
+	`"expr":[{"match":{}},{"counter":{}},{"xt":{"type":"target","name":"MARK"}}]}}]}`
 
 func TestStartPassesTheFirewallModeToTailscaledOnlyForNftables(t *testing.T) {
 	for backend, want := range map[string]bool{"nftables": true, "iptables": false} {
@@ -56,7 +64,7 @@ func TestStartPassesTheFirewallModeToTailscaledOnlyForNftables(t *testing.T) {
 }
 
 func TestCheckHealthRecordsTheTailscaledModeWhenNoTailscaledTableExists(t *testing.T) {
-	m, events, _ := modeManager(t, "nftables", onlyHydrascale)
+	m, events, _ := modeManager(t, "nftables", noTailscaled)
 	for i := 0; i < 3; i++ {
 		if _, err := m.CheckHealth("ns-corp", "corp"); err != nil {
 			t.Fatalf("CheckHealth: %v", err)
@@ -71,8 +79,18 @@ func TestCheckHealthRecordsTheTailscaledModeWhenNoTailscaledTableExists(t *testi
 	}
 }
 
-func TestCheckHealthRecordsNothingWhenTailscaledWroteTables(t *testing.T) {
-	m, events, _ := modeManager(t, "nftables", withTailscale)
+func TestCheckHealthRecordsTheTailscaledModeWhenTailscaledUsesIptablesNft(t *testing.T) {
+	m, events, _ := modeManager(t, "nftables", withXT)
+	if _, err := m.CheckHealth("ns-corp", "corp"); err != nil {
+		t.Fatal(err)
+	}
+	if len(*events) != 1 || !strings.Contains((*events)[0].msg, "iptables-nft") {
+		t.Errorf("events = %v, want one that names iptables-nft", *events)
+	}
+}
+
+func TestCheckHealthRecordsNothingWhenTailscaledWroteNativeRules(t *testing.T) {
+	m, events, _ := modeManager(t, "nftables", withNative)
 	if _, err := m.CheckHealth("ns-corp", "corp"); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +100,7 @@ func TestCheckHealthRecordsNothingWhenTailscaledWroteTables(t *testing.T) {
 }
 
 func TestCheckHealthReadsNoTablesWithTheIptablesBackend(t *testing.T) {
-	m, events, _ := modeManager(t, "iptables", onlyHydrascale)
+	m, events, _ := modeManager(t, "iptables", noTailscaled)
 	if _, err := m.CheckHealth("ns-corp", "corp"); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +115,7 @@ func TestCheckHealthReadsNoTablesWithTheIptablesBackend(t *testing.T) {
 }
 
 func TestCheckHealthReadsTablesOnlyWhenTailscaledRuns(t *testing.T) {
-	m, events, base := modeManager(t, "nftables", onlyHydrascale)
+	m, events, base := modeManager(t, "nftables", noTailscaled)
 	rec := m.Runner.(*execx.Recorder)
 	rec.Script(execx.Result{Output: []byte(`{"BackendState":"NeedsLogin"}`)}, "ip", healthArgs(base)...)
 	if _, err := m.CheckHealth("ns-corp", "corp"); err != nil {

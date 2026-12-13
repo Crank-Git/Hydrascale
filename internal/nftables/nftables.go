@@ -131,12 +131,28 @@ type Chain struct {
 	Policy   string `json:"policy"`
 }
 
-// Rule is one rule of a ruleset. The expressions stay in the raw JSON.
+// Rule is one rule of a ruleset. Expr holds the expressions as raw JSON.
 type Rule struct {
-	Family  string `json:"family"`
-	Table   string `json:"table"`
-	Chain   string `json:"chain"`
-	Comment string `json:"comment"`
+	Family  string            `json:"family"`
+	Table   string            `json:"table"`
+	Chain   string            `json:"chain"`
+	Comment string            `json:"comment"`
+	Expr    []json.RawMessage `json:"expr"`
+}
+
+// UsesXT reports whether the rule holds an expression of the type xt. The program
+// iptables-nft writes a target such as MARK or MASQUERADE as an xt expression, and a
+// program that writes nftables natively never does.
+func (r Rule) UsesXT() bool {
+	for _, e := range r.Expr {
+		var one map[string]json.RawMessage
+		if json.Unmarshal(e, &one) == nil {
+			if _, ok := one["xt"]; ok {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Ruleset is the decoded form of the JSON that `nft -j` prints.

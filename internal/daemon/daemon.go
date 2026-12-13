@@ -556,9 +556,10 @@ func (m *RealManager) CheckHealth(namespaceName string, tailnetID string) (strin
 	return result.BackendState, nil
 }
 
-// tailscaledTablePrefix starts the name of each table that tailscaled writes in the mode
-// nftables. The mode iptables-nft writes the tables "filter" and "nat" instead.
-const tailscaledTablePrefix = "ts-"
+// tailscaledChainPrefix starts the name of each chain that tailscaled writes. Both modes
+// of tailscaled use the tables "filter" and "nat" and the chains "ts-input", "ts-forward",
+// and "ts-postrouting", so only the expressions of the rules tell the modes apart.
+const tailscaledChainPrefix = "ts-"
 
 // nsRunner runs each command inside a network namespace.
 type nsRunner struct {
@@ -572,7 +573,7 @@ func (n nsRunner) Run(ctx context.Context, name string, args ...string) ([]byte,
 }
 
 // checkTailscaledMode reads the tables of a namespace once per process. With the backend
-// nftables, it records access.tailscaled_mode when no table of tailscaled exists.
+// nftables, it records access.tailscaled_mode when tailscaled did not write its rules in nftables.
 // It only reads and only records: the table of the daemon does not depend on the mode of
 // tailscaled, so the start continues. See decision 6 of issue #490.
 // tailscaled writes its tables after it reaches the state Running, so CheckHealth calls
@@ -603,11 +604,25 @@ func (m *RealManager) checkTailscaledMode(namespaceName, tailnetID string) {
 	m.modeChecked[namespaceName] = true
 	m.modeMu.Unlock()
 
+	// tailscaled in the mode iptables-nft writes the targets MARK and MASQUERADE as xt
+	// expressions. In the mode nftables it writes native expressions.
+	var written, viaXT bool
+	for _, r := range rs.Rules {
+		if !strings.HasPrefix(r.Chain, tailscaledChainPrefix) {
+			continue
+		}
+		written = true
+		viaXT = viaXT || r.UsesXT()
+	}
+	if written && !viaXT {
+		return
+	}
+	reason := "tailscaled wrote no rule in a chain that starts with ts-"
+	if viaXT {
+		reason = "tailscaled wrote its rules through iptables-nft"
+	}
 	var found []string
 	for _, t := range rs.Tables {
-		if strings.HasPrefix(t.Name, tailscaledTablePrefix) {
-			return
-		}
 		found = append(found, t.Family+" "+t.Name)
 	}
 	if m.OnEvent == nil {
@@ -618,7 +633,7 @@ func (m *RealManager) checkTailscaledMode(namespaceName, tailnetID string) {
 		list = strings.Join(found, ", ")
 	}
 	m.OnEvent("access.tailscaled_mode", tailnetID, fmt.Sprintf(
-		"tailscaled wrote no nftables table in namespace %s; tables found: %s", namespaceName, list))
+		"%s in namespace %s; tables found: %s", reason, namespaceName, list))
 }
 
 // minimalChildEnv returns the environment of a child process of the daemon.
