@@ -28,6 +28,7 @@ func writePublishConfig(t *testing.T) string {
 
 	on := true
 	cfg := config.DefaultConfig()
+	cfg.SecretsFile = filepath.Join(filepath.Dir(cfgPath), "secrets.yaml")
 	cfg.Tailnets = append(cfg.Tailnets, config.Tailnet{ID: "corp", HostAccess: &on, Publish: []string{"tcp/22"}})
 	if err := config.SaveConfig(cfgPath, cfg); err != nil {
 		t.Fatalf("SaveConfig: %v", err)
