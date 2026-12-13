@@ -34,7 +34,7 @@ func TestCompileNftWritesTheTableTextForTwoTailnets(t *testing.T) {
 	want := `add table inet hydrascale
 flush table inet hydrascale
 add chain inet hydrascale forward { type filter hook forward priority -10; policy accept; }
-add rule inet hydrascale forward comment "hydrascale:` + c.Fingerprint() + `"
+add rule inet hydrascale forward counter comment "hydrascale:` + c.Fingerprint() + `"
 add rule inet hydrascale forward iifname != "vh*" oifname != "vh*" return
 add rule inet hydrascale forward ct state established,related accept
 add rule inet hydrascale forward oifname "vh0a0a0a0a0a0a" udp dport 41642 ct status dnat accept
@@ -44,7 +44,7 @@ add rule inet hydrascale forward iifname "vh0b0b0b0b0b0b" oifname != "vh*" ip da
 add rule inet hydrascale forward iifname "vh*" drop
 add rule inet hydrascale forward oifname "vh*" drop
 add chain inet hydrascale input { type filter hook input priority -10; policy accept; }
-add rule inet hydrascale input comment "hydrascale:` + c.Fingerprint() + `"
+add rule inet hydrascale input counter comment "hydrascale:` + c.Fingerprint() + `"
 add rule inet hydrascale input ct state established,related accept
 add rule inet hydrascale input iifname "vh0a0a0a0a0a0a" ip daddr 127.0.0.53 udp dport 5354 accept
 add rule inet hydrascale input iifname "vh0a0a0a0a0a0a" ip daddr 127.0.0.53 tcp dport 5354 accept

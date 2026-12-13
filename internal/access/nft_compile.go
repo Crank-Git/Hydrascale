@@ -107,7 +107,9 @@ func (c NftCompiled) Script() string {
 	} {
 		fmt.Fprintf(&b, "add chain %s %s %s { type filter hook %s priority %d; policy accept; }\n",
 			NftFamily, NftTable, chain.name, chain.hook, nftPriority)
-		fmt.Fprintf(&b, "add rule %s %s %s comment \"%s\"\n", NftFamily, NftTable, chain.name, mark)
+		// nft rejects a rule that holds a comment and no statement, so the marker rule
+		// holds a counter. The counter gives the packet no verdict.
+		fmt.Fprintf(&b, "add rule %s %s %s counter comment \"%s\"\n", NftFamily, NftTable, chain.name, mark)
 		for _, rule := range chain.rules {
 			fmt.Fprintf(&b, "add rule %s %s %s %s\n", NftFamily, NftTable, chain.name, rule)
 		}
