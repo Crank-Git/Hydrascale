@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"hydrascale/internal/daemon"
 	"hydrascale/internal/namespaces"
 	"hydrascale/internal/reconciler"
+	"hydrascale/internal/secrets"
 )
 
 // The test file declares the response shape rather than reading it from the package, so
@@ -137,12 +139,15 @@ func TestNoTailnetAddResponseBodyHoldsAnAuthKey(t *testing.T) {
 
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.yaml")
+	secretsPath := filepath.Join(dir, "secrets.yaml")
 	cfg := config.DefaultConfig()
+	cfg.SecretsFile = secretsPath
 	if err := config.SaveConfig(cfgPath, cfg); err != nil {
 		t.Fatalf("SaveConfig: %v", err)
 	}
 
-	_, client, cleanup := startTestServer(t, newTestReconciler(cfgPath))
+	rec := newTestReconciler(cfgPath)
+	_, client, cleanup := startTestServer(t, rec)
 	defer cleanup()
 
 	addBody := `{"id":"alpha","auth_key":"` + authKey + `"}`
@@ -164,7 +169,7 @@ func TestNoTailnetAddResponseBodyHoldsAnAuthKey(t *testing.T) {
 		}
 	}
 
-	// The add must really have written the key, so that the assertions above test the
+	// The add must really have stored the key, so that the assertions above test the
 	// responses rather than an empty field.
 	loaded, err := config.LoadConfig(cfgPath)
 	if err != nil {
@@ -173,7 +178,72 @@ func TestNoTailnetAddResponseBodyHoldsAnAuthKey(t *testing.T) {
 	if len(loaded.Tailnets) != 1 {
 		t.Fatalf("the configuration file holds %d tailnets after the add, want 1", len(loaded.Tailnets))
 	}
-	if loaded.Tailnets[0].AuthKey != authKey {
-		t.Fatalf("the configuration file holds the key %q, want %q", loaded.Tailnets[0].AuthKey, authKey)
+	if loaded.Tailnets[0].AuthKey != "" {
+		t.Errorf("the configuration file holds an auth key after the add")
+	}
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), authKey) {
+		t.Errorf("the configuration file text holds the auth key")
+	}
+	info, err := os.Stat(secretsPath)
+	if err != nil {
+		t.Fatalf("the add wrote no secrets file: %v", err)
+	}
+	if info.Mode().Perm() != 0600 {
+		t.Errorf("the secrets file has mode %04o, want 0600", info.Mode().Perm())
+	}
+	store, err := secrets.Load(secretsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if store.Tailnets["alpha"].AuthKey != authKey {
+		t.Errorf("the secrets file does not hold the auth key of alpha")
+	}
+	for _, ev := range rec.Events() {
+		if strings.Contains(ev.Message, authKey) || strings.Contains(ev.TailnetID, authKey) {
+			t.Errorf("the event %s holds the auth key", ev.Type)
+		}
+	}
+}
+
+func TestTailnetAddKeepsTheConfigurationUnchangedWhenTheSecretsWriteFails(t *testing.T) {
+	const authKey = "tskey-auth-kNotARealKey-111111111111"
+
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.yaml")
+	secretsPath := filepath.Join(dir, "secrets.yaml")
+	// A directory at the secrets path makes the write fail.
+	if err := os.Mkdir(secretsPath, 0700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.DefaultConfig()
+	cfg.SecretsFile = secretsPath
+	if err := config.SaveConfig(cfgPath, cfg); err != nil {
+		t.Fatalf("SaveConfig: %v", err)
+	}
+	before, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, client, cleanup := startTestServer(t, newTestReconciler(cfgPath))
+	defer cleanup()
+
+	status, payload := callAccess(t, client, http.MethodPost, "/api/tailnet/add", `{"id":"alpha","auth_key":"`+authKey+`"}`)
+	if status < 400 {
+		t.Errorf("the add returns %d when the secrets write fails, want an error status", status)
+	}
+	if strings.Contains(string(payload), authKey) {
+		t.Errorf("the error response holds the auth key: %s", payload)
+	}
+	after, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) {
+		t.Errorf("the configuration file changed after a failed secrets write")
 	}
 }

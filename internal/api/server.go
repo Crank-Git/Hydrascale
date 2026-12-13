@@ -25,6 +25,7 @@ import (
 	"hydrascale/internal/hostaccess"
 	"hydrascale/internal/namespaces"
 	"hydrascale/internal/reconciler"
+	"hydrascale/internal/secrets"
 	"hydrascale/internal/session"
 )
 
@@ -374,8 +375,8 @@ func nameInUse(cfg *config.Config, name string) bool {
 
 // handleTailnetAdd serves POST /api/tailnet/add.
 // The route validates the whole body before it writes the configuration file.
-// The route writes the auth key into /etc/hydrascale/config.yaml, which the secrets file
-// of Epic 3 replaces. See SA-36 in docs/site/security/audit.md.
+// The route writes the auth key into the secrets file at mode 0600, and never into the
+// configuration file. See SA-36 in docs/site/security/audit.md.
 func (s *Server) handleTailnetAdd(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -409,11 +410,19 @@ func (s *Server) handleTailnetAdd(w http.ResponseWriter, r *http.Request) {
 
 	cfg.Tailnets = append(cfg.Tailnets, config.Tailnet{
 		ID:         req.ID,
-		AuthKey:    req.AuthKey,
 		ExitNode:   req.ExitNode,
 		ControlURL: req.ControlURL,
 		HostAccess: req.HostAccess,
 	})
+
+	// The key goes to the secrets file first. If that write fails, the configuration file
+	// stays unchanged.
+	if req.AuthKey != "" {
+		if err := storeAuthKey(cfg.SecretsFile, req.ID, req.AuthKey); err != nil {
+			s.writeReconcileResponse(w, fmt.Errorf("failed to store the auth key: %w", err))
+			return
+		}
+	}
 
 	if err := config.SaveConfig(cfgPath, cfg); err != nil {
 		s.writeReconcileResponse(w, fmt.Errorf("failed to save config: %w", err))
@@ -421,6 +430,19 @@ func (s *Server) handleTailnetAdd(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.writeReconcileResponse(w, s.reconciler.Reconcile())
+}
+
+// storeAuthKey writes key as the auth key of tailnet id into the secrets file at path.
+// The error holds a path and a reason, never the key.
+func storeAuthKey(path, id, key string) error {
+	store, err := secrets.Load(path)
+	if err != nil {
+		return err
+	}
+	entry := store.Tailnets[id]
+	entry.AuthKey = key
+	store.Tailnets[id] = entry
+	return secrets.Save(path, store)
 }
 
 func (s *Server) handleTailnetRemove(w http.ResponseWriter, r *http.Request) {

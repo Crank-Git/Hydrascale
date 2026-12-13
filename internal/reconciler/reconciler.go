@@ -535,7 +535,15 @@ func (r *Reconciler) Diff(desired map[string]config.Tailnet, actual map[string]*
 			actions = append(actions, Action{Type: ActionCreateNS, TailnetID: id, NsName: ns})
 			actions = append(actions, Action{Type: ActionStartDaemon, TailnetID: id, NsName: ns})
 			// If an auth key is available, schedule authorization after daemon start
-			authKey := config.ResolveAuthKey(id, desired[id].AuthKey)
+			secretsPath := config.DefaultSecretsPath
+			if cfgErr == nil {
+				secretsPath = cfg.SecretsFile
+			}
+			authKey, keyErr := config.ResolveAuthKey(id, secretsPath, desired[id].AuthKey)
+			if keyErr != nil {
+				// The error holds a path and a reason, never a key.
+				r.emit("auth_key.unreadable", id, keyErr.Error())
+			}
 			if authKey != "" {
 				var controlURL string
 				if cfgErr == nil {
