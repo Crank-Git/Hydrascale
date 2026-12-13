@@ -213,7 +213,7 @@ accepts still meets the base chains of other tables. A base chain with the polic
 drops the packet, and the accept of the daemon does not change that.
 
 The daemon refuses to start in two cases, and it records the event `access.foreign_drop`
-after the start. Read the cause first:
+after the start. When both cases apply, one message names both causes and their remedies. Read the cause first:
 
 ```bash
 journalctl -u hydrascale --since "-1d" | grep 'access.foreign_drop' | tail -n 4

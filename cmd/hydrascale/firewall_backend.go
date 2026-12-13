@@ -87,10 +87,8 @@ func checkForeignForwardDrops(ctx context.Context, r nftables.Runner, hostAccess
 	if err != nil {
 		return fmt.Errorf("firewall_backend nftables: read the ruleset to find foreign drops: %w", err)
 	}
-	if err := access.RefuseForwardDrops(rs); err != nil {
-		return err
-	}
-	return access.RefuseTailscaleInputHook(rs, hostAccess)
+	// Both causes go into one refusal, so the operator fixes them in one pass.
+	return errors.Join(access.RefuseForwardDrops(rs), access.RefuseTailscaleInputHook(rs, hostAccess))
 }
 
 // preflightPrograms returns the programs that hydrascale init looks up in PATH.

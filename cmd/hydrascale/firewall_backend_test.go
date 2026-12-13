@@ -162,3 +162,23 @@ func TestCheckFirewallBackendHonoursTheHostAccessOverrideOfATailnet(t *testing.T
 		t.Error("checkFirewallBackend = nil, want a refusal for a tailnet with host_access: true")
 	}
 }
+
+func TestCheckFirewallBackendReportsTheForwardDropAndTheTsInputHookInOneRefusal(t *testing.T) {
+	ruleset := execx.Result{Output: []byte(`{"nftables":[{"table":{"family":"ip","name":"filter"}},` +
+		`{"chain":{"family":"ip","table":"filter","name":"FORWARD","type":"filter","hook":"forward","prio":0,"policy":"drop"}},` +
+		`{"chain":{"family":"ip","table":"filter","name":"INPUT","type":"filter","hook":"input","prio":0,"policy":"accept"}},` +
+		`{"chain":{"family":"ip","table":"filter","name":"ts-input"}},` +
+		`{"rule":{"family":"ip","table":"filter","chain":"INPUT","handle":9,"expr":[{"jump":{"target":"ts-input"}}]}}]}`)}
+	err := checkHookWith(t, ruleset, hostAccessConfig(true))
+	if err == nil {
+		t.Fatal("checkFirewallBackend = nil, want a refusal")
+	}
+	for _, want := range []string{"ip filter FORWARD", "ip filter INPUT", "--netfilter-mode=nodivert", "firewall-backend"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not name %q", err, want)
+		}
+	}
+	if got := exitCode(err); got != 78 {
+		t.Errorf("exitCode = %d, want 78", got)
+	}
+}
