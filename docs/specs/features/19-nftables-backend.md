@@ -106,9 +106,11 @@ draft. Each answer is a decision:
   `nft --version` and then `nft -c -f -` on the text of the host table. The option `-c`
   checks the file against the kernel and changes nothing.
 - **FR-nft-9** — The preflight check fails when `nft` is absent, when its version is older
-  than the minimum version, or when the check returns an error. The minimum is `nft` 0.9.8
-  and Linux 5.10. These numbers are provisional. Sub-issue A measures the floor on the test
-  host and replaces them.
+  than the minimum version, or when the check returns an error. The minimum is `nft` 0.9.4
+  and Linux 5.15. Sub-issue A measured these numbers on 2026-12-13: `nft` 0.9.3 passes
+  `nft -c -f -` but its Alpine 3.11 build has no JSON support, `nft` 0.9.4 passes both,
+  and Linux 5.15 is the oldest kernel that the project tested. Versions below the minimum
+  are untested.
 - **FR-nft-10** — When the preflight check fails, the daemon refuses to start. The message
   names the missing program, the version that it found, or the output of `nft`. The daemon
   never falls back to `iptables`.
@@ -450,7 +452,7 @@ attribute. The compiler fixes the final text, and a test asserts it.
 | The daemon stops in the middle of a switch. | At the next start, the live backend check finds both backends. The daemon completes the switch to the key. |
 | A namespace holds no table of `tailscaled`. | The daemon records `access.tailscaled_mode` and continues. |
 | `tailscaled` ignores `TS_DEBUG_FIREWALL_MODE`, because Tailscale removed it. | The namespace holds Tailscale rules in `iptables-nft`. The event names the tables that the daemon found. The daemon table still works. |
-| A host with Debian 10 or `nft` older than 0.9.8. | The preflight check fails with the version. |
+| A host with Debian 10 or `nft` older than 0.9.4. | The preflight check fails with the version. |
 | `nft -j list ruleset` returns an error. | The daemon records the failure and records no `access.foreign_drop` on that tick. |
 
 ## Acceptance criteria

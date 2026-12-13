@@ -312,7 +312,7 @@ body.rv-open .layout { padding-right:21rem; }
 <li><strong>FR-nft-9</strong> — The preflight check fails when <code>nft</code> is absent, when its version is older
 </li>
 </ul>
-<p>than the minimum version, or when the check returns an error. The minimum is <code>nft</code> 0.9.8 and Linux 5.10. These numbers are provisional. Sub-issue A measures the floor on the test host and replaces them.</p>
+<p>than the minimum version, or when the check returns an error. The minimum is <code>nft</code> 0.9.4 and Linux 5.15. Sub-issue A measured these numbers on 2026-12-13: <code>nft</code> 0.9.3 passes <code>nft -c -f -</code> but its Alpine 3.11 build has no JSON support, <code>nft</code> 0.9.4 passes both, and Linux 5.15 is the oldest kernel that the project tested. Versions below the minimum are untested.</p>
 <ul>
 <li><strong>FR-nft-10</strong> — When the preflight check fails, the daemon refuses to start. The message
 </li>
@@ -764,7 +764,7 @@ body.rv-open .layout { padding-right:21rem; }
 <tr><td>The daemon stops in the middle of a switch.</td><td>At the next start, the live backend check finds both backends. The daemon completes the switch to the key.</td></tr>
 <tr><td>A namespace holds no table of <code>tailscaled</code>.</td><td>The daemon records <code>access.tailscaled_mode</code> and continues.</td></tr>
 <tr><td><code>tailscaled</code> ignores <code>TS_DEBUG_FIREWALL_MODE</code>, because Tailscale removed it.</td><td>The namespace holds Tailscale rules in <code>iptables-nft</code>. The event names the tables that the daemon found. The daemon table still works.</td></tr>
-<tr><td>A host with Debian 10 or <code>nft</code> older than 0.9.8.</td><td>The preflight check fails with the version.</td></tr>
+<tr><td>A host with Debian 10 or <code>nft</code> older than 0.9.4.</td><td>The preflight check fails with the version.</td></tr>
 <tr><td><code>nft -j list ruleset</code> returns an error.</td><td>The daemon records the failure and records no <code>access.foreign_drop</code> on that tick.</td></tr>
 </table></div>
 <h3 id="nftables-backend-acceptance-criteria">Acceptance criteria</h3>

@@ -25,8 +25,9 @@ type Runner interface {
 }
 
 // MinimumVersion is the oldest nft that the daemon accepts.
-// The test host measured it. See docs/site/get-started/requirements.md.
-const MinimumVersion = "0.9.8"
+// nft 0.9.3 passes the kernel check but has no JSON output, which the daemon needs. See
+// docs/site/get-started/requirements.md.
+const MinimumVersion = "0.9.4"
 
 // PreflightScript is the text that the preflight check sends to `nft -c -f -`. It holds a
 // base chain at the priority of the daemon, so the kernel proves the table type, the

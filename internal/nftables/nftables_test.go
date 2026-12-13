@@ -35,7 +35,7 @@ func TestVersionAcceptsTheMinimumAndNewerVersions(t *testing.T) {
 }
 
 func TestVersionRejectsAnOlderVersion(t *testing.T) {
-	for _, v := range []string{"0.9.7", "0.8.9", "0.7.0"} {
+	for _, v := range []string{"0.9.3", "0.8.9", "0.7.0"} {
 		rec := execx.NewRecorder(t)
 		rec.Script(execx.Result{Output: []byte("nftables v" + v + " (x)\n")}, "nft", "--version")
 		res, err := Version(context.Background(), rec)
