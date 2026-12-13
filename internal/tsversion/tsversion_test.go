@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Crank-Git/Hydrascale/internal/execx"
+	"hydrascale/internal/execx"
 )
 
 const realOutput = "1.106.5\n  tailscale commit: 051131ddb8d04fc5d29b248c27f5705ca55266d7\n  long version: 1.106.5-t051131ddb-g8132bfeb0\n  go version: go1.27.4\n"
