@@ -47,13 +47,24 @@ The operator decided these points in the comment of 2026-12-13 on issue #490:
 - The daemon owns the table `inet hydrascale`, and the table holds every rule of the
   backend.
 
-The specification proposes the points below. The operator has not decided them, and the
-pull request that adds this file lists them as questions. The section `Open questions`
-holds the list.
+The operator answered "Accept all" on 2026-12-13, to the nine open questions of the first
+draft. Each answer is a decision:
 
-- The name of the key, the numeric priority of the filter chains, the minimum versions of
-  `nft` and of the kernel, the name of the new events, and the effect of a change of the key
-  on a running daemon.
+- The key is named `firewall_backend`.
+- The filter chains have the priority `-10`.
+- The minimum versions `nft` 0.9.8 and Linux 5.10 are provisional. Sub-issue A measures the
+  real floor on the test host and replaces the numbers.
+- A change of the key takes effect at a restart only. The daemon has no switch on a reload.
+- A failed preflight check of the `nftables` backend stops the daemon with a clear error.
+  The daemon never falls back to `iptables`.
+- The event `access.tailscaled_mode` only records the condition. It does not stop the start
+  of a namespace.
+- The names of the three new events all start with `access.`: `access.foreign_drop`,
+  `access.tailscaled_mode`, and `access.backend_switched`.
+- The daemon reports a foreign table only for a base chain with the policy `drop`. It does
+  not report a `drop` rule under the policy `accept`.
+- The console shows the backend as one line in the access view, in addition to the status
+  field `access.backend`.
 
 ## User stories
 
@@ -84,7 +95,7 @@ holds the list.
   writes no nftables object.
 - **FR-nft-5** — `GET /api/status` carries the value in the field `access.backend`.
 - **FR-nft-6** — A change of the key takes effect when the daemon starts. The daemon reads
-  the key once, and it reads no change of the key while it runs.
+  the key once, and it reads no change of the key while it runs. The daemon has no switch on a reload.
 
 ### The preflight check
 
@@ -96,10 +107,11 @@ holds the list.
   checks the file against the kernel and changes nothing.
 - **FR-nft-9** — The preflight check fails when `nft` is absent, when its version is older
   than the minimum version, or when the check returns an error. The minimum is `nft` 0.9.8
-  and Linux 5.10.
+  and Linux 5.10. These numbers are provisional. Sub-issue A measures the floor on the test
+  host and replaces them.
 - **FR-nft-10** — When the preflight check fails, the daemon refuses to start. The message
   names the missing program, the version that it found, or the output of `nft`. The daemon
-  never falls back to `iptables` without a message from the operator.
+  never falls back to `iptables`.
 
 ### The table
 
@@ -143,13 +155,19 @@ holds the list.
 - **FR-nft-23** — The compiler of the local rules produces the same reachability for this
   backend as for `iptables`. A rule set allows the same paths and denies the same paths
   with each backend.
-- **FR-nft-24** — The chain `forward` opens with `ct state established,related accept`.
-  The chain `input` opens with the same rule.
+- **FR-nft-24** — After the marker rule and the rules of FR-nft-33 and FR-nft-69, the chain
+  `forward` holds `ct state established,related accept`. The chain `input` holds the same
+  rule after its marker rule.
 - **FR-nft-25** — Each rule `from: <tailnet>, to: <tailnet>` and each rule
-  `from: <tailnet>, to: internet` compiles into one rule of `forward`, with the verdict
-  `accept`. The rule matches the veth device with `iifname` and `oifname`.
+  `from: <tailnet>, to: internet` compiles into one rule of `forward` for each port entry, with the
+  verdict `accept`. The rule matches the veth device with `iifname` and `oifname`. A rule
+  with an empty port list compiles into one rule with no port match.
 - **FR-nft-26** — Each rule `from: <tailnet>, to: host` compiles into one rule of `input`
-  with the verdict `accept`, and the rule matches the veth device with `iifname`.
+  with the verdict `accept`, and the rule matches the veth device with `iifname`. A rule
+  with ports follows FR-nft-25a.
+- **FR-nft-25a** — A port entry `tcp/22` compiles into the match `tcp dport 22`. An entry
+  `udp/53` compiles into `udp dport 53`. A range `tcp/20-30` compiles into `tcp dport
+  20-30`. The compiler writes one rule for each entry, as the `iptables` backend does.
 - **FR-nft-27** — The destination `internet` excludes the ranges `10.0.0.0/8`,
   `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, and `127.0.0.0/8`, and it excludes
   `fc00::/7`, `fe80::/10`, `::1/128`, and each host prefix of FR-access-31. The rule holds
@@ -163,6 +181,8 @@ holds the list.
   The log prefix and the rate equal the values of the `iptables` backend.
 - **FR-nft-30** — The chain `input` accepts the DNS forwarder address for each namespace
   device on `udp` and `tcp`, without a local rule, as FR-access-14 states for `iptables`.
+  The rule matches `ip daddr`, so the accept is IPv4 only. The `iptables` backend writes no
+  DNS rule in the IPv6 chain, because a namespace reaches the forwarder over IPv4.
 - **FR-nft-31** — The chain `input` accepts neighbour solicitation and neighbour
   advertisement from each namespace device. The two ICMPv6 types are `nd-neighbor-solicit`
   and `nd-neighbor-advert`.
@@ -170,7 +190,15 @@ holds the list.
   changed, before any rule of the operator: `oifname <device> udp dport <port> ct status
   dnat accept`. FR-access-44 holds for this backend.
 - **FR-nft-33** — For each guarded upstream device of FR-access-39, the chain `forward`
-  drops `iifname <upstream> oifname != "vh*"` before the established rule.
+  drops `meta nfproto ipv6 iifname <upstream> oifname != "vh*"`. The rule sits before the
+  rule of FR-nft-69. The `iptables` backend writes this guard in the IPv6 chain only, so the
+  match `meta nfproto ipv6` keeps the IPv4 traffic of the upstream device out of the drop.
+- **FR-nft-69** — The chain `forward` holds the rule `iifname != "vh*" oifname != "vh*"
+  return` after the marker rule and the guard rules. The rule sends a packet that touches no
+  namespace device to the policy `accept` of the chain. It replaces the `iptables` rule
+  `! -i vh+ ! -o vh+ -j RETURN`, and it keeps the container traffic and the subnet route
+  traffic of the operator outside the daemon table. The chain `input` holds no such rule,
+  because FR-nft-28 drops on the device of a namespace alone.
 
 ### The NAT rules
 
@@ -198,6 +226,15 @@ holds the list.
   differs from the compiled table. A published port that the configuration no longer names
   leaves the table within one tick.
 
+- **FR-nft-68** — The rewrite of the whole table replaces `ReapStaleRules`. A rule for a
+  veth device that is gone leaves with the next write, because the compiler names only the
+  devices of the live namespaces. The `nftables` backend therefore does not run
+  `ReapStaleRules`.
+- **FR-nft-70** — `RemoveLegacyForwardRules` removes `iptables` rules that version 0.9 wrote
+  into `FORWARD`. With the backend `nftables`, the daemon runs it at start only when the
+  program `iptables` is in `PATH`. A host with no `iptables` program holds no such rule, and
+  the daemon records no error for the skipped step.
+
 ### Docker and other programs
 
 - **FR-nft-42** — The daemon sets `net.ipv4.ip_forward` on each tick with both backends and
@@ -208,6 +245,8 @@ holds the list.
 - **FR-nft-44** — A table of another program has a **foreign drop** when it holds a base
   chain on the hook `forward` or on the hook `input` with the policy `drop`. A table
   written by `iptables-nft` counts, because `nft` lists it.
+  A `drop` rule under the policy `accept` is not a foreign drop, and the daemon does not
+  report it.
 - **FR-nft-45** — The daemon records the event `access.foreign_drop` when the set of foreign
   drops changes. The event names the family, the table, the chain, the hook, the priority,
   and the policy of each foreign drop. The daemon records no event on a tick that changes
@@ -229,7 +268,7 @@ holds the list.
 - **FR-nft-50** — After the start of `tailscaled`, the daemon reads the tables of the
   namespace with `ip netns exec <namespace> nft -j list tables`. When the namespace holds
   no table that `tailscaled` wrote in the mode `nftables`, the daemon records the event
-  `firewall.tailscaled_mode` with the tables that it found. The daemon continues, because
+  `access.tailscaled_mode` with the tables that it found. The daemon continues, because
   the table `inet hydrascale` does not depend on the mode of `tailscaled`.
 - **FR-nft-51** — The daemon reads the tables of `tailscaled` and never writes one. The
   sub-issue of FR-nft-50 records the table names that the pinned Tailscale version writes.
@@ -251,13 +290,20 @@ holds the list.
   `delete table inet hydrascale` on the host and in each namespace.
 - **FR-nft-56** — The removal continues after a failed step. It collects each failure and
   returns them together, as `CLAUDE.md` requires.
-- **FR-nft-57** — The daemon records the event `firewall.switched`. The event names the old
+- **FR-nft-57** — The daemon records the event `access.backend_switched`. The event names the old
   backend, the new backend, and the number of rules that the removal deleted.
 - **FR-nft-58** — The two backends hold the same reachability during the overlap, so the
   overlap opens no path and closes no path. The overlap lasts one tick at most.
 - **FR-nft-59** — `hydrascale uninstall` and the removal of one tailnet remove the rules of
   the backend that holds them. `RemovalPlan` lists the `nft` commands in `Commands` and
   counts the removed rules in `RuleCount`.
+
+### The console
+
+- **FR-nft-66** — The access view of the console shows the backend as one line, with the
+  label `backend` and the value in the mono typeface. The value is `iptables` or `nftables`.
+- **FR-nft-67** — The console reads the value from `access.backend` of `GET /api/status`
+  and derives nothing. The line carries no control that changes the backend.
 
 ### The documentation and the skills
 
@@ -266,7 +312,7 @@ holds the list.
 - **FR-nft-61** — The requirements page states the minimum versions of `nft` and of the
   kernel, and it states that the `nftables` backend needs no `iptables` program.
 - **FR-nft-62** — The troubleshooting page holds one diagnosis for `access.foreign_drop`
-  and one for `firewall.tailscaled_mode`. Each diagnosis reads a command, names the cause
+  and one for `access.tailscaled_mode`. Each diagnosis reads a command, names the cause
   that the output proves, and gives the command that repairs the cause.
 - **FR-nft-63** — The page `Docker uses the nftables backend` states the behaviour of each
   Hydrascale backend with each Docker backend.
@@ -290,7 +336,7 @@ flowchart TD
   G --> H{Write succeeds?}
   H -- no --> I[Old rules stay; daemon stops with the failure]
   H -- yes --> J[Daemon removes the iptables chains, jump rules, and nat rules]
-  J --> K[Event firewall.switched]
+  J --> K[Event access.backend_switched]
 ```
 
 1. The operator sets `firewall_backend: nftables` in the file and restarts the service.
@@ -320,8 +366,10 @@ flowchart TD
 
 ## Screens & states
 
-No console change. The namespace detail and the overview show no backend field. The
-event list of the console shows the three new events with the existing event row.
+The access view gains one line, `backend`, that shows `iptables` or `nftables` in the mono
+typeface (FR-nft-66). The namespace detail and the overview show no backend field. The
+event list of the console shows the three new events with the existing event row. The
+console holds no control for the backend, and no new mockup.
 
 ## Behaviour rules
 
@@ -344,7 +392,7 @@ event list of the console shows the three new events with the existing event row
 | `firewall_backend` | New configuration key, `iptables` or `nftables`. |
 | Table `inet hydrascale` | One new table on the host and one in each namespace. |
 | `GET /api/status` | The field `access.backend`. The field `access.jump_position` is `null` for `nftables`. |
-| Events | New kinds `access.foreign_drop`, `firewall.tailscaled_mode`, and `firewall.switched`. |
+| Events | New kinds `access.foreign_drop`, `access.tailscaled_mode`, and `access.backend_switched`. |
 | Environment of `tailscaled` | `TS_DEBUG_FIREWALL_MODE=nftables` with the backend `nftables`. |
 | `iptables` chains | The switch removes them. The `iptables` backend writes them as before. |
 
@@ -400,7 +448,7 @@ attribute. The compiler fixes the final text, and a test asserts it.
 | Docker runs with the `nftables` backend. | `ip docker-bridges` holds its own chains, and the foreign drop event names it when it has the policy `drop`. The tailnet traffic of the test host works, as issue #494 measured for the `iptables` backend. |
 | `nft` is absent during a switch back to `iptables`. | The write of the `iptables` rules succeeds. The removal of the table fails, and the daemon returns the failure. |
 | The daemon stops in the middle of a switch. | At the next start, the live backend check finds both backends. The daemon completes the switch to the key. |
-| A namespace holds no table of `tailscaled`. | The daemon records `firewall.tailscaled_mode` and continues. |
+| A namespace holds no table of `tailscaled`. | The daemon records `access.tailscaled_mode` and continues. |
 | `tailscaled` ignores `TS_DEBUG_FIREWALL_MODE`, because Tailscale removed it. | The namespace holds Tailscale rules in `iptables-nft`. The event names the tables that the daemon found. The daemon table still works. |
 | A host with Debian 10 or `nft` older than 0.9.8. | The preflight check fails with the version. |
 | `nft -j list ruleset` returns an error. | The daemon records the failure and records no `access.foreign_drop` on that tick. |
@@ -464,7 +512,7 @@ the matrix above, restricted to the cells that the sub-issue names.
 
 ### Sub-issue A: The key, the preflight check, and the status field
 
-Covers FR-nft-1 to FR-nft-10 and FR-nft-65.
+Covers FR-nft-1 to FR-nft-10, FR-nft-65, FR-nft-66, and FR-nft-67.
 
 Acceptance criteria:
 
@@ -473,6 +521,11 @@ Acceptance criteria:
   with no `nft`, with an old version, and with a kernel error. Each case has a test.
 - `hydrascale init` checks `nft` for the `nftables` backend and `iptables` for the other.
 - `GET /api/status` carries `access.backend`.
+- The access view of the console shows the line `backend`, and the console JavaScript tests
+  assert it for each value.
+- The worker measures the lowest `nft` version and the lowest kernel that pass the preflight
+  check on the test host, and replaces the provisional numbers of FR-nft-9 and of the
+  requirements page.
 - The section `Firewall` of `CLAUDE.md` states both backends.
 
 Test host check: cell 1 and cell 3 with the key set. The daemon starts, and the status
@@ -481,7 +534,7 @@ writer arrives in sub-issue B.
 
 ### Sub-issue B: The host filter chains
 
-Covers FR-nft-11 to FR-nft-33.
+Covers FR-nft-11 to FR-nft-33, FR-nft-68, FR-nft-69, and FR-nft-70.
 
 Acceptance criteria:
 
@@ -490,7 +543,9 @@ Acceptance criteria:
 - The writer sends the text to `nft -f -`, reads the fingerprint with `nft -j list table`,
   and writes only on a difference.
 - `observe` and `enforce` both work, with the log prefix of the other backend.
-- A table test shows the same allowed and denied paths as the `iptables` compiler.
+- A table test shows the same allowed and denied paths as the `iptables` compiler, with
+  port entries, with the guarded upstream device, and with a packet that touches no veth
+  device.
 - A test shows that a failed write leaves the previous table.
 
 Test host check: all four cells. In cell 3 and cell 4, check 5 shows that one namespace
@@ -499,7 +554,7 @@ cannot reach another, and `journalctl -k | grep hydrascale-would-deny` shows a l
 
 ### Sub-issue C: The NAT rules of the host and of the namespaces
 
-Covers FR-nft-34 to FR-nft-41 and FR-nft-42.
+Covers FR-nft-34 to FR-nft-42.
 
 Acceptance criteria:
 
@@ -537,7 +592,7 @@ Acceptance criteria:
 - The child environment holds `TS_DEBUG_FIREWALL_MODE=nftables` for the `nftables` backend
   and holds no such variable for `iptables`.
 - The daemon reads the tables of the namespace after the start of `tailscaled`, and it
-  records `firewall.tailscaled_mode` when it finds none that `tailscaled` wrote.
+  records `access.tailscaled_mode` when it finds none that `tailscaled` wrote.
 - The worker records, in this file, the table names that the pinned Tailscale version
   writes in the mode `nftables`, with the command output.
 - The worker checks that the namespace holds no `iptables` rule of Tailscale.
@@ -556,7 +611,7 @@ Acceptance criteria:
 - A failed write leaves the old rules and stops the daemon with a message.
 - The removal collects its failures and returns them together.
 - `hydrascale uninstall` and the removal of one tailnet remove either backend.
-- The daemon records `firewall.switched`.
+- The daemon records `access.backend_switched`.
 
 Test host check: for each Docker backend, switch `iptables` to `nftables` and back. After
 each switch, `iptables -S` and `nft list ruleset` show the rules of the new backend only,
@@ -587,32 +642,13 @@ Test host check: the full matrix, cells 1 to 4, with checks 1 to 6.
 - A change to a table or a chain of Docker, Tailscale, `firewalld`, or `ufw`.
 - Support for a host with `iptables-legacy` in the backend `nftables`. The daemon does not
   read legacy rules, so a foreign drop in legacy `iptables` is not reported.
-- A backend field or a backend control in the console.
+- A console control that changes the backend. The access view shows the backend only.
 - A per-namespace backend. The key holds one value for the whole host.
 
 ## Open questions
 
-The pull request body lists these for the operator. The specification does not decide them.
-
-1. Is `firewall_backend` the right name of the key? Docker uses `firewall-backend`, and the
-   configuration of the daemon uses underscores.
-2. Is the priority `-10` right for the filter chains? Docker and `iptables-nft` use `0`.
-   Any value below `0` runs first.
-3. Are `nft` 0.9.8 and Linux 5.10 the right minimum versions? The test host measures
-   the real floor, and the preflight check enforces the answer.
-4. Is a change of the key at runtime a restart, as FR-nft-6 states, or must the daemon
-   switch on a reload?
-5. Should a failed preflight check stop the daemon, as FR-nft-10 states, or should the
-   daemon fall back to `iptables` with an event?
-6. Should `firewall.tailscaled_mode` stop the start of a namespace, or only record an event
-   as FR-nft-50 states?
-7. Are the names `access.foreign_drop`, `firewall.tailscaled_mode`, and
-   `firewall.switched` right, or should all three use the prefix `access.`?
-8. Should the daemon also report a foreign table with a `drop` rule and a policy
-   `accept`? FR-nft-44 reports the policy `drop` only, because a rule cannot show which
-   traffic it matches without an evaluation.
-9. Should the status of the console show the backend, as a later change, or is the
-   status field of FR-nft-5 enough?
+None. The operator answered the nine questions of the first draft on 2026-12-13, and the
+section `Decisions` records each answer.
 
 ## Sources
 
