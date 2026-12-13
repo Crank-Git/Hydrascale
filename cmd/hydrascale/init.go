@@ -371,8 +371,9 @@ func runPreflight(p *prompter, acceptDNS, force bool) error {
 }
 
 // checkTailscaledVersion returns an error when tailscaled is older than the minimum
-// version, or when its version is unreadable. A missing tailscaled already failed the
-// PATH check, so the error of a missing binary reports the same cause.
+// version, or when its version is unreadable. The PATH check prints a failure for a missing
+// tailscaled but does not stop the setup, so this check reports the missing binary as an
+// error.
 func checkTailscaledVersion(r execx.Runner) error {
 	res, err := tsversion.Check(context.Background(), r)
 	if err != nil {

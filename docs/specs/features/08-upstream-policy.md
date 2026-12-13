@@ -94,7 +94,9 @@ rather than hiding it.
   409 with a message that states that the policy changed since the read.
 - **FR-policy-22** — The daemon selects the Headscale API on each request. If
   `GET /api/headscale/v0/version` answers status 200 with the header `Headscale-Version`,
-  the daemon uses `/api/headscale/v0`. Otherwise it uses `/api/v1`.
+  the daemon uses `/api/headscale/v0`. If the probe answers status 404, the daemon uses
+  `/api/v1`. If the probe answers any other status or fails, the daemon returns an error
+  and sends no policy request. The probe carries no credential.
 - **FR-policy-23** — For a Headscale tailnet on Headscale 0.29, the daemon rejects a write
   that carries an `etag` value with HTTP 400, and it sends no write to the control server.
 - **FR-policy-24** — For a Headscale tailnet on Headscale 0.30 or later, validate sends

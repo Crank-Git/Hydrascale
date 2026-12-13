@@ -35,6 +35,11 @@ func headscaleServer(t *testing.T, status int, response string) (*HeadscaleClien
 	t.Helper()
 	var got headscaleRequest
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A Headscale 0.29 server holds no v0 route, so it answers the version probe with 404.
+		if r.URL.Path == "/api/headscale/v0/version" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			t.Errorf("ReadAll: %v", err)

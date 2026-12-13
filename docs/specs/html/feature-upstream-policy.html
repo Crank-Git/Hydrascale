@@ -290,7 +290,7 @@ body.rv-open .layout { padding-right:21rem; }
 <li><strong>FR-policy-22</strong> — The daemon selects the Headscale API on each request. If
 </li>
 </ul>
-<p><code>GET /api/headscale/v0/version</code> answers status 200 with the header <code>Headscale-Version</code>, the daemon uses <code>/api/headscale/v0</code>. Otherwise it uses <code>/api/v1</code>.</p>
+<p><code>GET /api/headscale/v0/version</code> answers status 200 with the header <code>Headscale-Version</code>, the daemon uses <code>/api/headscale/v0</code>. If the probe answers status 404, the daemon uses <code>/api/v1</code>. If the probe answers any other status or fails, the daemon returns an error and sends no policy request. The probe carries no credential.</p>
 <ul>
 <li><strong>FR-policy-23</strong> — For a Headscale tailnet on Headscale 0.29, the daemon rejects a write
 </li>

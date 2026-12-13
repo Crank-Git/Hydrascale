@@ -65,7 +65,8 @@ var ErrHeadscaleETagUnsupported = errors.New("the Headscale control server runs 
 // client uses net/http alone.
 //
 // Headscale 0.30 and later serve /api/headscale/v0, with an ETag, If-Match, and a dry run.
-// Headscale 0.29 serves /api/v1 alone. The client selects the API once per instance.
+// Headscale 0.29 serves /api/v1 alone. The client selects the API once per instance. The
+// daemon builds one client per request, so the probe runs once per request.
 type HeadscaleClient struct {
 	address string
 	apiKey  string
@@ -90,9 +91,11 @@ func NewHeadscaleClient(address, apiKey string) *HeadscaleClient {
 
 // v0 reports whether the control server serves /api/headscale/v0.
 // A 0.30 server answers GET /api/headscale/v0/version with status 200 and the header
-// Headscale-Version, which the v0 OpenAPI document marks as required on every answer. Any
-// other answer selects /api/v1, which 0.30 through 0.32 still serve. v0 returns the
-// transport error unchanged when the request does not reach the control server.
+// Headscale-Version, which the v0 OpenAPI document marks as required on every answer. A
+// 0.29 server answers 404, and that answer alone selects /api/v1. The probe sends no
+// credential, because the version route is public. Any other status, such as 401, 403, or
+// 500, hides the version, so v0 returns an error and never falls back silently. v0 returns
+// the transport error unchanged when the request does not reach the control server.
 func (c *HeadscaleClient) v0(ctx context.Context) (bool, error) {
 	c.versionOnce.Do(func() {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.address+headscaleV0VersionPath, nil)
@@ -108,7 +111,14 @@ func (c *HeadscaleClient) v0(ctx context.Context) (bool, error) {
 		}
 		defer resp.Body.Close()
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, headscaleMaxResponse))
-		c.useV0 = resp.StatusCode == http.StatusOK && resp.Header.Get("Headscale-Version") != ""
+		switch {
+		case resp.StatusCode == http.StatusNotFound:
+			c.useV0 = false
+		case resp.StatusCode == http.StatusOK && resp.Header.Get("Headscale-Version") != "":
+			c.useV0 = true
+		default:
+			c.versionErr = fmt.Errorf("failed to detect the Headscale API version: GET %s answered status %d", headscaleV0VersionPath, resp.StatusCode)
+		}
 	})
 	return c.useV0, c.versionErr
 }

@@ -285,3 +285,52 @@ func TestHeadscaleRead_falls_back_to_the_v1_api_when_the_version_route_is_missin
 		t.Errorf("paths = %v, want the read through /api/v1/policy", paths)
 	}
 }
+
+// versionProbeServer answers the version probe with the status that the test names and it
+// records every other request, so a test can show that no policy request followed.
+func versionProbeServer(t *testing.T, status int) (*HeadscaleClient, *[]string) {
+	t.Helper()
+	var mu sync.Mutex
+	var others []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.URL.Path == "/api/headscale/v0/version" {
+			w.WriteHeader(status)
+			return
+		}
+		others = append(others, r.Method+" "+r.URL.RequestURI())
+		io.WriteString(w, `{"policy":"{}"}`)
+	}))
+	t.Cleanup(server.Close)
+	return NewHeadscaleClient(server.URL, headscaleTestAPIKey), &others
+}
+
+func TestHeadscale_returns_an_error_and_sends_no_policy_request_when_the_version_probe_is_refused_or_fails(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusInternalServerError, http.StatusBadGateway} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			client, others := versionProbeServer(t, status)
+
+			if _, err := client.Write(context.Background(), headscaleTestDocument, ""); err == nil {
+				t.Fatalf("Write returned no error for a version probe that answers %d", status)
+			}
+			if _, err := client.Read(context.Background()); err == nil {
+				t.Errorf("Read returned no error for a version probe that answers %d", status)
+			}
+			if len(*others) != 0 {
+				t.Errorf("the client sent %v after a failed version probe, want no request", *others)
+			}
+		})
+	}
+}
+
+func TestHeadscale_selects_the_v1_api_when_the_version_probe_answers_404(t *testing.T) {
+	client, others := versionProbeServer(t, http.StatusNotFound)
+
+	if _, err := client.Read(context.Background()); err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if len(*others) != 1 || (*others)[0] != "GET /api/v1/policy" {
+		t.Errorf("requests = %v, want one GET /api/v1/policy", *others)
+	}
+}
