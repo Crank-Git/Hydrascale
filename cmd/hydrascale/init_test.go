@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"hydrascale/internal/config"
+	"hydrascale/internal/execx"
 )
 
 func TestPromptGUIAccess(t *testing.T) {
@@ -110,5 +111,41 @@ func TestLoginURL(t *testing.T) {
 	}
 	if got := loginURL("100.72.247.43 mars-1 johhnybones28@ linux -"); got != "" {
 		t.Errorf("loginURL(logged-in) = %q, want empty", got)
+	}
+}
+
+func TestCheckTailscaledVersionNamesTheFoundAndTheMinimumVersion(t *testing.T) {
+	rec := execx.NewRecorder(t)
+	rec.Script(execx.Result{Output: []byte("1.104.3\n")}, "tailscaled", "--version")
+	err := checkTailscaledVersion(rec)
+	if err == nil {
+		t.Fatal("checkTailscaledVersion returns no error for 1.104.3")
+	}
+	for _, want := range []string{"1.104.3", "1.104.4"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q lacks %q", err, want)
+		}
+	}
+	calls := rec.Calls()
+	if len(calls) != 1 || calls[0].String() != "tailscaled --version" {
+		t.Errorf("calls = %v, want one call of tailscaled --version", calls)
+	}
+}
+
+func TestCheckTailscaledVersionPassesTheMinimumAndNewerVersions(t *testing.T) {
+	for _, out := range []string{"1.104.4\n", "1.106.5\n"} {
+		rec := execx.NewRecorder(t)
+		rec.Script(execx.Result{Output: []byte(out)}, "tailscaled", "--version")
+		if err := checkTailscaledVersion(rec); err != nil {
+			t.Errorf("checkTailscaledVersion(%q) = %v, want nil", out, err)
+		}
+	}
+}
+
+func TestCheckTailscaledVersionFailsOnUnreadableOutput(t *testing.T) {
+	rec := execx.NewRecorder(t)
+	rec.Script(execx.Result{Output: []byte("garbage\n")}, "tailscaled", "--version")
+	if err := checkTailscaledVersion(rec); err == nil {
+		t.Error("checkTailscaledVersion passes an unknown version")
 	}
 }

@@ -29,7 +29,8 @@ the control server. The write route of the control server then receives no reque
 
 ## A conflict
 
-A Tailscale write carries the ETag value of the read in the `If-Match` header. If the
+A Tailscale write carries the ETag value of the read in the `If-Match` header. A write to
+Headscale 0.30 or later does the same. If the
 policy changed between the read and the write, the control server answers HTTP 412. The
 daemon then answers HTTP 409, and the console reports a conflict. The console keeps the
 text of the operator. To compare that text with the current document, select **Read the
@@ -56,6 +57,11 @@ PolicyModeFile = "file"
 
 Policy access also needs Headscale v0.29 or later, because an older server has no policy
 route.
+
+Headscale 0.30 adds the API `/api/headscale/v0` and deprecates `/api/v1`. Headscale 0.33
+removes `/api/v1`. The daemon uses `/api/headscale/v0` when the control server serves it,
+and `/api/v1` for Headscale 0.29. Both use the same Headscale API key. On Headscale 0.30
+and later, **Validate** sends a dry run, and a write carries the `If-Match` header.
 
 ## The editors
 

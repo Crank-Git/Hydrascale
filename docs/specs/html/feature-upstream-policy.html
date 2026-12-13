@@ -171,6 +171,7 @@ body.rv-open .layout { padding-right:21rem; }
 <tr><th>Interface</th><th>Source</th><th>Retrieved</th></tr>
 <tr><td>Tailscale API v2 policy endpoints</td><td>The Tailscale OpenAPI schema at <code>https://api.tailscale.com/api/v2?outputOpenapiSchema=true</code>, <code>openapi: 3.1.0</code>, server <code>https://api.tailscale.com/api/v2</code></td><td>2026-08-04</td></tr>
 <tr><td>Headscale policy endpoints</td><td><code>https://github.com/juanfont/headscale/blob/v0.29.3/proto/headscale/v1/headscale.proto</code> lines 194-213, and <code>gen/openapiv2/headscale/v1/headscale.swagger.json</code> at the same tag</td><td>2026-08-04</td></tr>
+<tr><td>Headscale API v0 policy endpoints</td><td><code>hscontrol/api/headscale/v0/policy.go</code>, <code>docs/ref/api.md</code>, and <code>CHANGELOG.md</code> at commit <code>fe18c04eeecdd3caa017ce84e7df20cfa3d09166</code> of <code>https://github.com/juanfont/headscale</code>. Version 0.30.0 is not released at this date, so the text can change.</td><td>2026-12-13</td></tr>
 <tr><td>Headscale policy modes</td><td><code>https://github.com/juanfont/headscale/blob/v0.29.3/docs/ref/policy.md</code> and <code>hscontrol/types/config.go:54</code> at tag <code>v0.29.3</code></td><td>2026-08-05</td></tr>
 </table></div>
 <h3 id="upstream-policy-user-stories">User stories</h3>
@@ -276,15 +277,30 @@ body.rv-open .layout { padding-right:21rem; }
 </ul>
 <p>server.</p>
 <ul>
-<li><strong>FR-policy-17</strong> — For a Tailscale tailnet, the daemon sends the <code>If-Match</code> header with
+<li><strong>FR-policy-17</strong> — For a Tailscale tailnet and for a Headscale tailnet on Headscale
 </li>
 </ul>
-<p>the <code>ETag</code> value from the read.</p>
+<p>0.30 or later, the daemon sends the <code>If-Match</code> header with the <code>ETag</code> value from the read.</p>
 <ul>
 <li><strong>FR-policy-18</strong> — When the control server returns HTTP 412, the daemon returns HTTP
 </li>
 </ul>
 <p>409 with a message that states that the policy changed since the read.</p>
+<ul>
+<li><strong>FR-policy-22</strong> — The daemon selects the Headscale API on each request. If
+</li>
+</ul>
+<p><code>GET /api/headscale/v0/version</code> answers status 200 with the header <code>Headscale-Version</code>, the daemon uses <code>/api/headscale/v0</code>. If the probe answers status 404, the daemon uses <code>/api/v1</code>. If the probe answers any other status or fails, the daemon returns an error and sends no policy request. The probe carries no credential.</p>
+<ul>
+<li><strong>FR-policy-23</strong> — For a Headscale tailnet on Headscale 0.29, the daemon rejects a write
+</li>
+</ul>
+<p>that carries an <code>etag</code> value with HTTP 400, and it sends no write to the control server.</p>
+<ul>
+<li><strong>FR-policy-24</strong> — For a Headscale tailnet on Headscale 0.30 or later, validate sends
+</li>
+</ul>
+<p><code>PUT /api/headscale/v0/policy?dryRun=true</code>. The control server stores nothing.</p>
 <ul>
 <li><strong>FR-policy-19</strong> — For a Headscale tailnet whose control server runs the file policy
 </li>
@@ -372,10 +388,10 @@ body.rv-open .layout { padding-right:21rem; }
 <ol>
 <li>The operator selects a Headscale tailnet.
 </li>
-<li>The daemon sends <code>GET /api/v1/policy</code> to the Headscale address with the API key as a
+<li>The daemon sends <code>GET /api/headscale/v0/policy</code> (<code>GET /api/v1/policy</code> on Headscale
 </li>
 </ol>
-<p>bearer token.</p>
+<p>0.29) to the Headscale address with the API key as a bearer token.</p>
 <ol>
 <li>The daemon returns the document and it marks the write as unavailable.
 </li>
@@ -494,6 +510,15 @@ body.rv-open .layout { padding-right:21rem; }
 <tr><td><code>POST /api/v1/policy/check</code></td><td>Check the policy for errors.</td><td>Used as the validate step.</td></tr>
 </table></div>
 <p>Headscale exposes these over a grpc-gateway REST bridge, so the daemon uses <code>net/http</code> and adds no gRPC dependency.</p>
+<p>Headscale 0.30 deprecates <code>/api/v1</code>, and Headscale 0.33 removes it. Headscale 0.30 adds <code>/api/headscale/v0</code>. The daemon keeps the <code>/api/v1</code> client for Headscale 0.29 and uses <code>/api/headscale/v0</code> when the control server serves it. Authentication is the same Headscale API key as a bearer token, so the operator adds no credential. The OAuth client credentials of the Tailscale-compatible <code>/api/v2</code> are out of scope.</p>
+<div class="table-wrap"><table>
+<tr><th>Method and path</th><th>Purpose</th><th>Notes</th></tr>
+<tr><td><code>GET /api/headscale/v0/version</code></td><td>Select the API.</td><td>Answers status 200 and the header <code>Headscale-Version</code> on Headscale 0.30 and later. Headscale 0.29 answers HTTP 404.</td></tr>
+<tr><td><code>GET /api/headscale/v0/policy</code></td><td>Read the policy.</td><td>The answer carries an <code>ETag</code> header and the fields <code>policy</code>, <code>mode</code>, and <code>path</code>. An empty store is no error.</td></tr>
+<tr><td><code>PUT /api/headscale/v0/policy</code></td><td>Write the policy.</td><td>Reads <code>If-Match</code>. Code <code>precondition_failed</code> is HTTP 412. Code <code>policy_read_only</code> is the file policy mode. The body is <code>{"policy": "&lt;document&gt;"}</code>.</td></tr>
+<tr><td><code>PUT /api/headscale/v0/policy?dryRun=true</code></td><td>Check the policy.</td><td>Replaces <code>POST /api/v1/policy/check</code>. Stores nothing, and works in both policy modes.</td></tr>
+</table></div>
+<p>An error answer is a problem (RFC 9457) with the fields <code>code</code> and <code>detail</code>. Code <code>policy_invalid</code> adds <code>details.policyErrors</code>, and each entry holds a message and a line.</p>
 <h4 id="upstream-policy-the-daemon-s-own-routes">The daemon's own routes</h4>
 <div class="table-wrap"><table>
 <tr><th>Method and path</th><th>Purpose</th></tr>
@@ -547,6 +572,26 @@ body.rv-open .layout { padding-right:21rem; }
 <ul>
 <li>[ ] A Headscale control server in database policy mode accepts a write.
 </li>
+<li>[ ] Against a fake Headscale 0.29 server, the daemon reads and writes the policy through
+</li>
+</ul>
+<p><code>/api/v1/policy</code>.</p>
+<ul>
+<li>[ ] Against a fake Headscale 0.30 server, the daemon reads and writes the policy through
+</li>
+</ul>
+<p><code>/api/headscale/v0/policy</code> and sends <code>If-Match</code>.</p>
+<ul>
+<li>[ ] A write against a changed policy returns the same HTTP 409 message for Tailscale and
+</li>
+</ul>
+<p>for Headscale 0.30.</p>
+<ul>
+<li>[ ] Validate of a Headscale 0.30 policy sends the dry run, and never calls
+</li>
+</ul>
+<p><code>/api/v1/policy/check</code>.</p>
+<ul>
 <li>[ ] Push is disabled until validate succeeds, and an edit after validate disables it
 </li>
 </ul>
