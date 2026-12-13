@@ -46,7 +46,7 @@ var systemdUnit string
 func main() {
 	if err := rootCommand().Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		os.Exit(exitCode(err))
 	}
 }
 
@@ -672,7 +672,7 @@ func serveCmd() *cobra.Command {
 			}()
 
 			if err := r.Loop(ctx); err != nil {
-				return err
+				return loopError(err)
 			}
 
 			// Graceful shutdown: stop all daemons

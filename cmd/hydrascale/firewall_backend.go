@@ -2,12 +2,48 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"hydrascale/internal/access"
 	"hydrascale/internal/config"
 	"hydrascale/internal/nftables"
+	"hydrascale/internal/reconciler"
 )
+
+// exitConfig is the exit status of a start that the daemon refuses for a cause that the
+// operator must fix. The value is EX_CONFIG of sysexits.h. The unit file lists it in
+// RestartPreventExitStatus, so systemd does not restart the daemon every 5 seconds.
+const exitConfig = 78
+
+// exitError carries the exit status that main passes to the shell.
+type exitError struct {
+	code int
+	err  error
+}
+
+func (e *exitError) Error() string { return e.err.Error() }
+func (e *exitError) Unwrap() error { return e.err }
+
+// exitCode returns the exit status for err: the status that an exitError carries, and 1 for
+// any other error.
+func exitCode(err error) int {
+	var ee *exitError
+	if errors.As(err, &ee) {
+		return ee.code
+	}
+	return 1
+}
+
+// loopError maps the error of Reconciler.Loop to the error that serve returns. A failed
+// backend switch needs the operator, and a restart repeats it, so it exits with status 78.
+func loopError(err error) error {
+	var switchErr *reconciler.SwitchError
+	if errors.As(err, &switchErr) {
+		return &exitError{code: exitConfig, err: err}
+	}
+	return err
+}
 
 // checkFirewallBackend stops the start of the daemon when the key firewall_backend names a
 // backend that the daemon cannot run.
@@ -16,14 +52,18 @@ import (
 // It then refuses to start while another table holds a base chain on the hook forward with
 // the policy drop, because an accept in the table of the daemon cannot stop that drop. A
 // drop on the hook input does not stop the start, and the reconciler reports it.
+// A refusal and a failed preflight check exit with status 78 (exitConfig).
 func checkFirewallBackend(ctx context.Context, cfg *config.Config, r nftables.Runner) error {
 	if cfg.EffectiveFirewallBackend() != config.BackendNftables {
 		return nil
 	}
 	if err := nftables.Preflight(ctx, r); err != nil {
-		return fmt.Errorf("firewall_backend nftables: preflight check failed: %w", err)
+		return &exitError{code: exitConfig, err: fmt.Errorf("firewall_backend nftables: preflight check failed: %w", err)}
 	}
-	return checkForeignForwardDrops(ctx, r, anyHostAccess(cfg))
+	if err := checkForeignForwardDrops(ctx, r, anyHostAccess(cfg)); err != nil {
+		return &exitError{code: exitConfig, err: err}
+	}
+	return nil
 }
 
 // anyHostAccess reports whether at least one tailnet of cfg has host access.

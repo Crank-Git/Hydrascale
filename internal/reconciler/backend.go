@@ -251,8 +251,10 @@ func (r *Reconciler) SwitchBackend() error {
 
 	if err := r.writeNewBackend(ctx); err != nil {
 		r.emit("access.write_failed", "", fmt.Sprintf("switch from %s to %s: %v", old, current, err))
-		return fmt.Errorf("switch the firewall backend from %s to %s: the write of the %s rules failed, and the %s rules stay in place: %w",
-			old, current, current, old, err)
+		// Only the old rules stay: the rules that the failed write left are removed.
+		r.removeNewBackendRules(ctx, current)
+		return &SwitchError{Err: fmt.Errorf("switch the firewall backend from %s to %s: the write of the %s rules failed, and the %s rules stay in place: %w",
+			old, current, current, old, err)}
 	}
 
 	names, err := r.liveNamespaces()
@@ -292,6 +294,35 @@ func (r *Reconciler) removeLeftoverIptablesRules(old, current string) {
 	if count > 0 {
 		r.emit("access.backend_switched", "", fmt.Sprintf("from %s to %s, removed %d rules", old, current, count))
 	}
+}
+
+// SwitchError marks the error of a failed backend switch. The daemon exits with status 78
+// for it, because a restart repeats the same failure.
+type SwitchError struct {
+	Err error
+}
+
+func (e *SwitchError) Error() string { return e.Err.Error() }
+func (e *SwitchError) Unwrap() error { return e.Err }
+
+// removeNewBackendRules deletes the rules that a failed write of backend left on the host:
+// the host rules and the rules of each namespace. A step that fails does not stop the
+// remaining steps, and removeNewBackendRules records teardown.failed for the failures.
+func (r *Reconciler) removeNewBackendRules(ctx context.Context, backend string) {
+	var errs []error
+	for _, w := range r.backendWriters(backend) {
+		if err := w.Teardown(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("remove the %s rules of the host: %w", backend, err))
+		}
+	}
+	names, err := r.liveNamespaces()
+	if err != nil {
+		errs = append(errs, fmt.Errorf("read the namespaces: %w", err))
+	}
+	if _, err := r.removeNamespaceRules(backend, names); err != nil {
+		errs = append(errs, err)
+	}
+	_ = r.reportTeardown("", errs)
 }
 
 // writeNewBackend writes the host rules of the backend of the daemon, the host nat rules of

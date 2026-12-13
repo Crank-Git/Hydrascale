@@ -160,12 +160,36 @@ func TestAFailedWriteKeepsTheOldRulesAndStopsTheDaemon(t *testing.T) {
 		}
 	}
 	for _, call := range log.recorded() {
-		if strings.Contains(call, "teardown") || strings.HasPrefix(call, "remove.") {
+		if call == "old.teardown" || call == "remove.iptables.ns-alpha" {
 			t.Errorf("the failed switch ran %q, so the old rules did not stay", call)
 		}
 	}
 	if hasEvent(r, "access.backend_switched", "") {
 		t.Error("a failed switch recorded access.backend_switched")
+	}
+	var switchErr *SwitchError
+	if !errors.As(err, &switchErr) {
+		t.Errorf("the error %T is no *SwitchError", err)
+	}
+}
+
+func TestAFailedNamespaceWriteRemovesTheNewRulesAndKeepsTheOldRules(t *testing.T) {
+	// The host write succeeds, and the write of the NAT rules of a namespace fails.
+	r, ns, _, _, log := switchFixture(t, config.BackendIptables, config.BackendNftables)
+	ns.pathErr = errors.New("iptables -t nat -A POSTROUTING: failed")
+
+	err := r.SwitchBackend()
+	if err == nil {
+		t.Fatal("SwitchBackend returned no error for a failed namespace write")
+	}
+	got := log.recorded()
+	if !slices.Contains(got, "new.teardown") || !slices.Contains(got, "remove.iptables.ns-alpha") {
+		t.Errorf("calls = %v, want the removal of what the failed write left", got)
+	}
+	for _, call := range got {
+		if call == "old.teardown" || call == "remove.nftables.ns-alpha" {
+			t.Errorf("the failed switch ran %q, so the old rules did not stay", call)
+		}
 	}
 }
 
