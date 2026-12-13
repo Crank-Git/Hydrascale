@@ -440,6 +440,7 @@ func TestNoConsoleResponseBodyHoldsAnAuthKey(t *testing.T) {
 
 	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
 	cfg := config.DefaultConfig()
+	cfg.SecretsFile = filepath.Join(filepath.Dir(cfgPath), "secrets.yaml")
 	cfg.Tailnets = append(cfg.Tailnets, config.Tailnet{ID: "alpha", AuthKey: authKey})
 	if err := config.SaveConfig(cfgPath, cfg); err != nil {
 		t.Fatalf("SaveConfig: %v", err)
@@ -547,6 +548,7 @@ func TestNoRouteOfTheSettingsViewHoldsAnAuthKey(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.yaml")
 	cfg := config.DefaultConfig()
+	cfg.SecretsFile = filepath.Join(filepath.Dir(cfgPath), "secrets.yaml")
 	cfg.Tailnets = append(cfg.Tailnets, config.Tailnet{ID: "alpha", AuthKey: authKey})
 	if err := config.SaveConfig(cfgPath, cfg); err != nil {
 		t.Fatalf("SaveConfig: %v", err)

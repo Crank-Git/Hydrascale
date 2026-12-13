@@ -25,6 +25,7 @@ func configWithAuthKey(t *testing.T) string {
 	t.Helper()
 	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
 	cfg := config.DefaultConfig()
+	cfg.SecretsFile = filepath.Join(filepath.Dir(cfgPath), "secrets.yaml")
 	cfg.Tailnets = append(cfg.Tailnets, config.Tailnet{ID: "corp", AuthKey: testAuthKeyValue})
 	if err := config.SaveConfig(cfgPath, cfg); err != nil {
 		t.Fatalf("SaveConfig: %v", err)
