@@ -16,6 +16,7 @@ import (
 
 	"hydrascale/internal/access"
 	"hydrascale/internal/execx"
+	"hydrascale/internal/nftables"
 )
 
 // Manager defines the interface for network namespace operations.
@@ -829,6 +830,12 @@ func (m *RealManager) TeardownHostAccess(nsName string, index int, infraSubnet s
 	var forwarding error
 	if out, err := m.run("ip", "netns", "exec", nsName, "sysctl", "-w", "net.ipv4.ip_forward=0"); err != nil {
 		forwarding = fmt.Errorf("host-access: disable forwarding in %s: %v (%s)", nsName, err, out)
+	}
+
+	// With the backend nftables, the namespace table holds every host access rule, and the
+	// table leaves as a whole (FR-nft-21).
+	if m.nftables() {
+		return errors.Join(forwarding, nftables.DeleteTable(context.Background(), nsRunner{inner: m.runner(), ns: nsName}, access.NftFamily, access.NftTable))
 	}
 
 	errs := []error{

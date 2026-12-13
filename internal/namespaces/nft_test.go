@@ -210,3 +210,18 @@ func TestNftTeardownVethRunsNoIptablesDelete(t *testing.T) {
 		}
 	}
 }
+
+func TestNftTeardownHostAccessDeletesTheTableOfTheNamespaceAndRunsNoIptables(t *testing.T) {
+	rec := execx.NewRecorder(t)
+	rec.Script(execx.Result{}, "ip", "netns", "exec", publishNS, "sysctl", "-w", "net.ipv4.ip_forward=0")
+	rec.Script(execx.Result{}, "ip", "netns", "exec", publishNS, "nft", "delete", "table", "inet", "hydrascale")
+	m := &RealManager{Runner: rec, FirewallBackend: "nftables"}
+	if err := m.TeardownHostAccess(publishNS, publishIndex, publishSubnet); err != nil {
+		t.Fatalf("TeardownHostAccess: %v", err)
+	}
+	for _, c := range rec.Calls() {
+		if strings.Contains(c.String(), "iptables") {
+			t.Errorf("an iptables command ran: %s", c)
+		}
+	}
+}

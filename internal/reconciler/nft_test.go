@@ -9,6 +9,7 @@ import (
 
 	"hydrascale/internal/access"
 	"hydrascale/internal/config"
+	"hydrascale/internal/execx"
 	"hydrascale/internal/namespaces"
 )
 
@@ -197,5 +198,32 @@ func TestTheNftablesBackendRunsNoIptablesForwardPath(t *testing.T) {
 	}
 	if len(ns.pathNames) != 0 {
 		t.Errorf("EnsureForwardPath ran for %v with the backend nftables, want none", ns.pathNames)
+	}
+}
+
+func TestTheNftablesBackendWritesTheNamespaceTableThroughTheManager(t *testing.T) {
+	rec := execx.NewRecorder(t)
+	m := &namespaces.RealManager{Runner: rec, FirewallBackend: config.BackendNftables}
+	r := New(writeAccessConfig(t, "", "alpha"), m, newMockDaemon(), newMockRouting(), time.Second, nil, "10.200.0.0/16",
+		WithFirewallBackend(config.BackendNftables))
+	_, nsVeth := namespaces.VethNames(namespaces.GetNamespaceName("alpha"))
+	ns := namespaces.GetNamespaceName("alpha")
+	rec.Script(execx.Result{}, "ip", "netns", "exec", ns, "sysctl", "-w", "net.ipv4.ip_forward=1")
+	rec.Script(execx.Result{Output: []byte("Error: No such file or directory\n"), Err: errors.New("exit status 1")},
+		"ip", "netns", "exec", ns, "nft", "-j", "list", "table", "inet", "hydrascale")
+	rec.Script(execx.Result{}, "ip", "netns", "exec", ns, "nft", "-f", "-")
+
+	index := namespaces.VethIndex(ns)
+	if err := r.writeHostAccess("alpha", ns, index, nil); err != nil {
+		t.Fatalf("writeHostAccess: %v", err)
+	}
+	var script string
+	for _, c := range rec.Calls() {
+		if len(c.Stdin) > 0 {
+			script = string(c.Stdin)
+		}
+	}
+	if !strings.Contains(script, `iifname "`+nsVeth+`" udp dport 53 dnat ip to 100.100.100.100:53`) {
+		t.Errorf("the reconciler did not write the namespace table through the manager:\n%s", script)
 	}
 }

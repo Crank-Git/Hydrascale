@@ -432,6 +432,9 @@ func New(configPath string, ns namespaces.Manager, dm daemon.Manager, rt routing
 	// Only a Reconciler that drives the live host writes the chains. A test that passes a
 	// namespace manager double gets no writer, and it sets one with SetChainWriter.
 	if real, ok := ns.(*namespaces.RealManager); ok {
+		// The manager holds the firewall backend, so the namespace rules follow the key.
+		r.setupHostAccess = real.SetupHostAccess
+		r.teardownHostAccess = real.TeardownHostAccess
 		// The nftables backend writes the IPv4 and the IPv6 rules into one table, so one
 		// writer holds both and access6 stays nil.
 		if r.FirewallBackend() == config.BackendNftables {
