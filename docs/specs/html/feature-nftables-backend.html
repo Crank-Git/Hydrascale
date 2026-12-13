@@ -269,7 +269,7 @@ body.rv-open .layout { padding-right:21rem; }
 </ul>
 <p>refuses to start while a base chain on the hook <code>input</code> in another table jumps to the chain <code>ts-input</code>. The message names the chain and two remedies: run <code>tailscale set --netfilter-mode=nodivert</code> on the host <code>tailscaled</code>, or set <code>firewall_backend: iptables</code> in Hydrascale.</p>
 <ul>
-<li>With host access off for every tailnet, the daemon starts, because a replies never reach
+<li>With host access off for every tailnet, the daemon starts, because a reply never reaches
 </li>
 </ul>
 <p>the host.</p>
@@ -320,7 +320,7 @@ body.rv-open .layout { padding-right:21rem; }
 <li><strong>FR-nft-3</strong> — The daemon rejects any other value when it loads the file. The message
 </li>
 </ul>
-<p>names the key and the value, and it lists the two valid values. The validation reports every failure of the file together.</p>
+<p>names the key and the value, and it lists the two valid values. The loader stops at the first failure of the file and reports that failure.</p>
 <ul>
 <li><strong>FR-nft-4</strong> — With <code>firewall_backend: iptables</code>, the daemon writes the rules that
 </li>
@@ -957,6 +957,8 @@ table ip6 mangle</code></pre>
 <tr><td><code>nftables</code></td><td>Cell 3: checks 1 to 6</td><td>Cell 4: checks 1 to 6</td></tr>
 </table></div>
 <p>Cell 3 and cell 4 also read <code>nft list ruleset</code> and record the table <code>inet hydrascale</code>. A change of the Docker backend needs a restart of Docker and, as the troubleshooting page states, a restart of the host when the <code>FORWARD</code> policy stays <code>DROP</code>.</p>
+<h4 id="nftables-backend-the-matrix-results">The matrix results</h4>
+<p>The results of the four cells are recorded at the batch gate of epic #490. The record holds the <code>docker info</code> output and the <code>nft list ruleset</code> output of each cell.</p>
 <h3 id="nftables-backend-sub-issues">Sub-issues</h3>
 <p>The PM files these after this file merges. Each is sized for one worker. Each carries its requirements, its acceptance criteria, and its test host check. Every test host check uses the matrix above, restricted to the cells that the sub-issue names.</p>
 <h4 id="nftables-backend-sub-issue-a-the-key-the-preflight-check-and-the-status-field">Sub-issue A: The key, the preflight check, and the status field</h4>

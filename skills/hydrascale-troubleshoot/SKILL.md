@@ -1,12 +1,12 @@
 ---
 name: hydrascale-troubleshoot
-description: Find the cause of a Hydrascale fault with read-only commands, and print the command that repairs it. Use when a tailnet has no IPv6, makes no direct connection, or resolves no name. Use when a tailnet loses traffic after Docker or tailscaled starts, or cannot read or write its policy. Use when a peer gets connection refused on a port of the host.
-allowed-tools: Read, Bash(hydrascale version:*), Bash(hydrascale status:*), Bash(sudo hydrascale status:*), Bash(sudo hydrascale diff:*), Bash(sudo hydrascale list:*), Bash(journalctl -u hydrascale:*), Bash(sudo iptables -S:*), Bash(sudo ip6tables -S:*), Bash(sudo iptables -t nat -S:*), Bash(sudo ip6tables -t nat -S:*), Bash(ip -6 route show:*), Bash(sysctl -n:*), Bash(pgrep -a tailscaled:*), Bash(resolvectl status:*), Bash(sudo findmnt --task:*)
+description: Find the cause of a Hydrascale fault with read-only commands, and print the command that repairs it. Use when a tailnet has no IPv6, makes no direct connection, or resolves no name. Use when a tailnet loses traffic after Docker or tailscaled starts, or cannot read or write its policy. Use when the event `access.foreign_drop` or `access.tailscaled_mode` appears. Use when a peer gets connection refused on a port of the host.
+allowed-tools: Read, Bash(hydrascale version:*), Bash(hydrascale status:*), Bash(sudo hydrascale status:*), Bash(sudo hydrascale diff:*), Bash(sudo hydrascale list:*), Bash(journalctl -u hydrascale:*), Bash(sudo iptables -S:*), Bash(sudo ip6tables -S:*), Bash(sudo iptables -t nat -S:*), Bash(sudo ip6tables -t nat -S:*), Bash(sudo nft list:*), Bash(sudo nft -j list:*), Bash(ip -6 route show:*), Bash(sysctl -n:*), Bash(pgrep -a tailscaled:*), Bash(resolvectl status:*), Bash(sudo findmnt --task:*)
 ---
 
 # Troubleshoot Hydrascale
 
-This skill finds the cause of a fault on a host that runs Hydrascale. It holds six
+This skill finds the cause of a fault on a host that runs Hydrascale. It holds eight
 diagnoses. Each diagnosis holds a read-only check, the cause that the output proves, and
 the command that repairs the cause.
 
@@ -437,6 +437,101 @@ https://crank-git.github.io/Hydrascale/operations/troubleshooting/#a-peer-gets-c
 states this diagnosis. The page
 https://crank-git.github.io/Hydrascale/guides/host-access/#published-ports states the
 published port.
+
+## Diagnosis: A foreign drop
+
+The symptom: the backend is `nftables`, and the daemon refuses to start with a message that
+names a base chain. Or the event `access.foreign_drop` appears, and the traffic of a
+namespace stops. The key is `firewall_backend`.
+
+### Check
+
+```sh
+journalctl -u hydrascale --since "-1d" | grep 'access.foreign_drop' | tail -n 4
+sudo nft list ruleset
+sudo iptables -S FORWARD
+```
+
+### Cause
+
+The table `inet hydrascale` accepts a packet, and a base chain of another table can still
+drop it. A base chain with the policy `drop` on the hook `forward` or `input` is a foreign
+drop. The message names the family, the table, the chain, the hook, the priority, and the
+policy. Two causes are common:
+
+- Docker keeps the policy `drop` on `FORWARD`. `sudo iptables -S FORWARD` prints
+  `-P FORWARD DROP`. Docker keeps this policy across a restart, also after a switch to its
+  nftables backend.
+- The `tailscaled` of the host runs in the netfilter mode `on`. A base chain such as
+  `ip filter INPUT` jumps to the chain `ts-input`, and a rule there drops the replies that a
+  namespace sends to the host. The daemon checks this case only when host access is on for
+  a tailnet.
+
+A table name does not identify a program. Read the rules, and never decide from the table
+name alone.
+
+### Repair
+
+Print the repair that matches the cause. For the policy of Docker, Docker must use its
+nftables backend first. Then print:
+
+```sh
+sudo iptables -P FORWARD ACCEPT
+```
+
+For the `tailscaled` of the host, print:
+
+```sh
+sudo tailscale set --netfilter-mode=nodivert
+```
+
+For either cause, the other remedy is `firewall_backend: iptables` in
+`/etc/hydrascale/config.yaml`, followed by a restart of the daemon.
+
+The page
+https://crank-git.github.io/Hydrascale/operations/troubleshooting/#a-table-of-another-program-drops-tailnet-traffic
+states this repair.
+
+## Diagnosis: The mode of tailscaled
+
+The symptom: the backend is `nftables`, and the event `access.tailscaled_mode` appears.
+
+### Check
+
+```sh
+journalctl -u hydrascale --since "-1d" | grep 'access.tailscaled_mode' | tail -n 4
+sudo nft list ruleset
+```
+
+The command `sudo nft list ruleset` reads the host. To read a namespace, ask the operator
+before you run `sudo ip netns exec ns-<tailnet-id> nft -j list ruleset`.
+
+### Cause
+
+With the backend `nftables`, the daemon starts each namespace `tailscaled` with
+`TS_DEBUG_FIREWALL_MODE=nftables`. The daemon records the event when no rule of a chain
+`ts-*` is a native nftables rule. The event does not stop the daemon.
+
+A table name does not tell the modes apart. In both modes, `tailscaled` writes the chains
+`ts-forward` and `ts-input` into the tables `ip filter` and `ip nat`. A rule with an `xt`
+expression comes from `iptables-nft`. A native rule holds no `xt` expression. A namespace
+that holds no chain `ts-*` is a `tailscaled` that has not written its chains yet.
+
+### Repair
+
+Print this repair for the operator. The command restarts the daemon, and the daemon starts
+each `tailscaled` again with the variable:
+
+```sh
+sudo systemctl restart hydrascale
+```
+
+If the event appears again, report the output of `tailscaled --version`. The version
+must be 1.104.4 or later.
+
+The page
+https://crank-git.github.io/Hydrascale/operations/troubleshooting/#the-event-accesstailscaled_mode
+states this diagnosis.
 
 ## No fault found
 
