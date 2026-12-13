@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -40,16 +41,30 @@ type RealManager struct {
 	// namespaces live in the tables inet hydrascale, and this manager runs no iptables command
 	// for them.
 	FirewallBackend string
+	// LookPath finds a program in PATH. NewRealManager sets exec.LookPath. A nil value
+	// means that every program exists, and a test sets a function to simulate a host that
+	// holds no iptables.
+	LookPath func(name string) (string, error)
 }
 
 // NewRealManager returns a new RealManager that runs each command on the host.
 func NewRealManager() *RealManager {
-	return &RealManager{Runner: execx.OSRunner{}}
+	return &RealManager{Runner: execx.OSRunner{}, LookPath: exec.LookPath}
 }
 
 // nftables reports whether the key firewall_backend selects the nftables backend.
 func (m *RealManager) nftables() bool {
 	return m.FirewallBackend == "nftables"
+}
+
+// hasProgram reports whether the host holds the program name in PATH. A host with no
+// iptables holds no iptables rule, so a teardown has nothing to remove for it.
+func (m *RealManager) hasProgram(name string) bool {
+	if m.LookPath == nil {
+		return true
+	}
+	_, err := m.LookPath(name)
+	return err == nil
 }
 
 // runner returns the command runner. A RealManager with no Runner runs on the host.

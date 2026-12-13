@@ -131,16 +131,20 @@ func (m *RealManager) teardownVethRules(nsName string, infraSubnet string) []err
 	if m.nftables() {
 		return nil
 	}
-	rules, err := vethTeardownRules(nsName, infraSubnet)
-	if err != nil {
-		return []error{err}
+	var errs []error
+	if m.hasProgram("iptables") {
+		rules, err := vethTeardownRules(nsName, infraSubnet)
+		if err != nil {
+			return []error{err}
+		}
+		for _, rule := range rules {
+			errs = append(errs, m.deleteRule("iptables", rule...))
+		}
 	}
-	errs := make([]error, 0, len(rules)+1)
-	for _, rule := range rules {
-		errs = append(errs, m.deleteRule("iptables", rule...))
-	}
-	for _, rule := range vethTeardownRulesIPv6(nsName) {
-		errs = append(errs, m.deleteRule("ip6tables", rule...))
+	if m.hasProgram("ip6tables") {
+		for _, rule := range vethTeardownRulesIPv6(nsName) {
+			errs = append(errs, m.deleteRule("ip6tables", rule...))
+		}
 	}
 	return errs
 }

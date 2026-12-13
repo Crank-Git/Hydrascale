@@ -311,3 +311,31 @@ func TestARestartOnTheIptablesBackendRemovesNoNamespaceRule(t *testing.T) {
 		t.Errorf("the restart recorded access.path_repaired: %+v", got)
 	}
 }
+
+func TestUninstallRunsNoIptablesWriterOnAHostWithoutIptables(t *testing.T) {
+	for _, backend := range []string{config.BackendIptables, config.BackendNftables} {
+		r, _, _, _, log := switchFixture(t, backend)
+		r.lookPath = func(name string) (string, error) {
+			if name == "iptables" || name == "ip6tables" {
+				return "", errors.New("not found")
+			}
+			return "/usr/sbin/" + name, nil
+		}
+
+		requireOnlyStateDirErrors(t, r.Uninstall())
+
+		for _, call := range log.recorded() {
+			// With the backend iptables, the writer of the daemon is an iptables writer.
+			// With the backend nftables, the other-backend writer is the iptables writer.
+			if backend == config.BackendIptables && call == "new.teardown" {
+				t.Errorf("backend %s: Uninstall ran the iptables writer without iptables: %v", backend, log.recorded())
+			}
+			if backend == config.BackendNftables && call == "old.teardown" {
+				t.Errorf("backend %s: Uninstall ran the iptables writer without iptables: %v", backend, log.recorded())
+			}
+			if strings.HasPrefix(call, "remove.iptables.") {
+				t.Errorf("backend %s: Uninstall removed iptables rules without iptables: %v", backend, log.recorded())
+			}
+		}
+	}
+}

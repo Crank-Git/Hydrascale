@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sort"
 	"time"
+
+	"hydrascale/internal/config"
 )
 
 // Uninstall removes each namespace that the host holds, the rules of both backends
@@ -71,12 +73,16 @@ func (r *Reconciler) Uninstall() error {
 			}
 		}
 	}
-	if writer6 != nil {
+	// A host with no iptables program holds no iptables chain, so the teardown skips the
+	// iptables writers there.
+	_, ip6tablesErr := r.lookPath("ip6tables")
+	_, iptablesErr := r.lookPath("iptables")
+	if writer6 != nil && ip6tablesErr == nil {
 		if err := writer6.Teardown(ctx); err != nil {
 			errs = append(errs, fmt.Errorf("remove the IPv6 local rule chains: %w", err))
 		}
 	}
-	if writer != nil {
+	if writer != nil && (r.FirewallBackend() == config.BackendNftables || iptablesErr == nil) {
 		if err := writer.Teardown(ctx); err != nil {
 			errs = append(errs, fmt.Errorf("remove the local rule chains: %w", err))
 		}
@@ -84,6 +90,9 @@ func (r *Reconciler) Uninstall() error {
 	// The command uninstall reads no key, so the host may hold the table or the chains of
 	// either backend. The writers of the other backend remove them (FR-nft-59).
 	for _, w := range r.backendWriters(other) {
+		if other == config.BackendIptables && iptablesErr != nil {
+			break
+		}
 		if err := w.Teardown(ctx); err != nil {
 			errs = append(errs, fmt.Errorf("remove the %s rules of the host: %w", other, err))
 		}

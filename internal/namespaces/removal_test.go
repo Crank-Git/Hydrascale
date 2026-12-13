@@ -1,6 +1,7 @@
 package namespaces
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -107,5 +108,17 @@ func TestThePlanRefusesAnIdentifierThatTheDaemonRefuses(t *testing.T) {
 		if _, err := PlanRemoval(id, "10.200.0.0/16", "/var/lib/hydrascale/state", "iptables"); err == nil {
 			t.Errorf("PlanRemoval accepted the identifier %q", id)
 		}
+	}
+}
+
+func TestTheVethTeardownRunsNoIptablesCommandOnAHostWithoutIptables(t *testing.T) {
+	rec := execx.NewRecorder(t)
+	m := &RealManager{Runner: rec, LookPath: func(string) (string, error) { return "", errors.New("not found") }}
+
+	if errs := m.teardownVethRules("ns-alpha", "10.200.0.0/16"); len(errs) != 0 {
+		t.Errorf("teardownVethRules = %v, want no error", errs)
+	}
+	if got := deletedRules(rec); len(got) != 0 {
+		t.Errorf("the teardown ran %v on a host with no iptables", got)
 	}
 }
