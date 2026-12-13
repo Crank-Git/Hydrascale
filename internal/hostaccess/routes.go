@@ -326,12 +326,22 @@ func diffRoutes(desired, actual []string) (toAdd, toRemove []string) {
 	return toAdd, toRemove
 }
 
+// tableAbsent reports whether the output of `ip route show table` states that the kernel
+// holds no such table. `tailscaled` makes table 52 only when it installs a route, so an
+// absent table is a normal state and means an empty route list.
+func tableAbsent(output []byte) bool {
+	return strings.Contains(string(output), "FIB table does not exist")
+}
+
 // listNsTableRoutes reads routing table 52 from inside a namespace and returns
 // the route destinations (subnet routes accepted by tailscaled via --accept-routes).
 func (m *Manager) listNsTableRoutes(nsName string, infraSubnet string) ([]string, error) {
 	out, err := m.run("ip", "netns", "exec", nsName, "ip", "route", "show", "table", "52")
 	if err != nil {
-		return nil, fmt.Errorf("ip netns exec %s ip route show table 52: %w", nsName, err)
+		if tableAbsent(out) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("ip netns exec %s ip route show table 52: %w (%s)", nsName, err, strings.TrimSpace(string(out)))
 	}
 	return parseTableRoutes(string(out), infraSubnet), nil
 }
@@ -341,7 +351,10 @@ func (m *Manager) listNsTableRoutes(nsName string, infraSubnet string) ([]string
 func (m *Manager) listNsTableRoutesV6(nsName string) ([]string, error) {
 	out, err := m.run("ip", "netns", "exec", nsName, "ip", "-6", "route", "show", "table", "52")
 	if err != nil {
-		return nil, fmt.Errorf("ip netns exec %s ip -6 route show table 52: %w", nsName, err)
+		if tableAbsent(out) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("ip netns exec %s ip -6 route show table 52: %w (%s)", nsName, err, strings.TrimSpace(string(out)))
 	}
 	var routes []string
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
