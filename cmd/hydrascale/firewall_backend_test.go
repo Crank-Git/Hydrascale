@@ -31,13 +31,13 @@ func TestCheckFirewallBackendStopsOnAFailedPreflightCheck(t *testing.T) {
 	}
 }
 
-func TestCheckFirewallBackendRefusesNftablesUntilTheWriterExists(t *testing.T) {
+func TestCheckFirewallBackendRefusesNftablesUntilTheNatRulesUseNft(t *testing.T) {
 	rec := execx.NewRecorder(t)
 	rec.Script(execx.Result{Output: []byte("nftables v1.0.9 (Old Doc Yak #3)\n")}, "nft", "--version")
 	rec.Script(execx.Result{}, "nft", "-c", "-f", "-")
 	err := checkFirewallBackend(context.Background(), &config.Config{FirewallBackend: "nftables"}, rec)
-	if err == nil || !strings.Contains(err.Error(), "#516") {
-		t.Errorf("error = %v, want a refusal that names #516", err)
+	if err == nil || !strings.Contains(err.Error(), "#517") {
+		t.Errorf("error = %v, want a refusal that names #517", err)
 	}
 }
 

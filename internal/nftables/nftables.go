@@ -216,3 +216,14 @@ func Preflight(ctx context.Context, r Runner) error {
 	}
 	return nil
 }
+
+// DeleteTable runs `nft delete table <family> <name>`. DeleteTable treats an absent table
+// as success, because an operator who already removed it reached the wanted result. It
+// returns an error that holds the output of nft for any other failure.
+func DeleteTable(ctx context.Context, r execx.Runner, family, name string) error {
+	out, err := r.Run(ctx, "nft", "delete", "table", family, name)
+	if err == nil || strings.Contains(string(out), "No such file or directory") {
+		return nil
+	}
+	return fmt.Errorf("nft delete table %s %s failed: %w: %s", family, name, err, strings.TrimSpace(string(out)))
+}

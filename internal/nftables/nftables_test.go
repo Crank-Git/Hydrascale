@@ -214,3 +214,23 @@ func TestPreflightNamesTheKernelError(t *testing.T) {
 		t.Errorf("Preflight error = %v, want the output of nft", err)
 	}
 }
+
+func TestDeleteTableRunsTheDeleteCommandAndTreatsAnAbsentTableAsSuccess(t *testing.T) {
+	rec := execx.NewRecorder(t)
+	rec.Script(execx.Result{}, "nft", "delete", "table", "inet", "hydrascale")
+	if err := DeleteTable(context.Background(), rec, "inet", "hydrascale"); err != nil {
+		t.Errorf("DeleteTable = %v", err)
+	}
+
+	rec = execx.NewRecorder(t)
+	rec.Script(execx.Result{Output: []byte("Error: No such file or directory\n"), Err: errors.New("exit status 1")}, "nft", "delete", "table", "inet", "hydrascale")
+	if err := DeleteTable(context.Background(), rec, "inet", "hydrascale"); err != nil {
+		t.Errorf("DeleteTable of an absent table = %v", err)
+	}
+
+	rec = execx.NewRecorder(t)
+	rec.Script(execx.Result{Output: []byte("Error: Operation not permitted\n"), Err: errors.New("exit status 1")}, "nft", "delete", "table", "inet", "hydrascale")
+	if err := DeleteTable(context.Background(), rec, "inet", "hydrascale"); err == nil {
+		t.Error("DeleteTable hid a failure")
+	}
+}
