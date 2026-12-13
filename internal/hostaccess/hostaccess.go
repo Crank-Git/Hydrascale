@@ -86,6 +86,11 @@ type Manager struct {
 	// previous tick. syncDNS writes a line that is absent from the set and it drops a line
 	// that is gone, so the reconcile loop does not repeat the line on every tick.
 	reportedDrops map[string]bool
+
+	// reportedSkips holds the skip lines of the previous tick for each tailnet and address
+	// family, joined into one string. filterWritableRoutes writes the lines only when the
+	// string changes, so a steady skip does not repeat on every tick. See issue #522.
+	reportedSkips map[string]string
 }
 
 // NewManager creates a new host access Manager.
@@ -212,6 +217,8 @@ func (m *Manager) Teardown(tailnetID string) error {
 	if exists {
 		delete(m.activeTailnets, tailnetID)
 	}
+	delete(m.reportedSkips, tailnetID+"|v4")
+	delete(m.reportedSkips, tailnetID+"|v6")
 	m.mu.Unlock()
 
 	var errs []error
@@ -236,6 +243,7 @@ func (m *Manager) TeardownAll() error {
 		tailnets[k] = v
 	}
 	m.activeTailnets = make(map[string]TailnetPeers)
+	m.reportedSkips = nil
 	m.mu.Unlock()
 
 	var errs []error
