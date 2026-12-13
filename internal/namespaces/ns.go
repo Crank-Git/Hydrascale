@@ -362,6 +362,29 @@ func (m *RealManager) EnsureForwardPath(nsName string, index int, infraSubnet st
 	return written, nil
 }
 
+// EnsureHostForwarding sets net.ipv4.ip_forward to 1 when the host holds another value, and
+// it reports whether it changed the value.
+// A namespace reaches its control server through the host, and the kernel forwards the
+// reply only when the upstream device forwards. Docker with its iptables backend sets the
+// value when it starts. Docker with its nftables backend does not, therefore the daemon
+// must not rely on Docker. Issue #494 measured tailscaled in the state NoState while the
+// value was 0.
+// EnsureHostForwarding returns an error when the read or the write fails.
+func (m *RealManager) EnsureHostForwarding() (bool, error) {
+	const key = "net.ipv4.ip_forward"
+	out, err := m.run("sysctl", "-n", key)
+	if err != nil {
+		return false, fmt.Errorf("read %s: %v (%s)", key, err, out)
+	}
+	if strings.TrimSpace(string(out)) == "1" {
+		return false, nil
+	}
+	if out, err := m.run("sysctl", "-w", key+"=1"); err != nil {
+		return false, fmt.Errorf("set %s: %v (%s)", key, err, out)
+	}
+	return true, nil
+}
+
 // ListenPortBase is the port that the host tailscaled uses by default. The listen port of
 // a namespace follows it, so that no namespace takes the port of the host tailscaled.
 const ListenPortBase = 41641

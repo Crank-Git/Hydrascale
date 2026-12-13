@@ -54,6 +54,7 @@ control server, the namespace, and the addresses.
 | `access.migrated` | The daemon writes the rule set that keeps the reachability of version 0.9 into a file that holds no `access` key. The message lists the rules. |
 | `access.jump_displaced` | The jump rule of the daemon is no longer at position 1 of `FORWARD` or `INPUT`, or the parent chain holds no jump rule. The daemon records one event for one change of position. |
 | `access.path_repaired` | The daemon writes again a host rule of the forward path of a namespace that lost it. The message lists the rules. |
+| `access.host_forwarding` | The daemon sets `net.ipv4.ip_forward` to `1` on the host, because the host held another value. Docker with its nftables backend does not set the value. |
 | `access.namespace_forwarding` | The value of `net.ipv4.ip_forward` in a namespace differs from the value that the configuration requires. A tailnet with host access requires `1`, and another tailnet requires `0`. |
 | `config.auth_key_moved` | The daemon moves the `auth_key` of a tailnet from the configuration file into the secrets file at start. The event holds the tailnet identifier and never the key. |
 | `config.auth_key_move_failed` | The move of the auth keys fails. The configuration file stays unchanged, and the message states the reason. |
