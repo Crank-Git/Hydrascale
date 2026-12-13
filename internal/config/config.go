@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -526,14 +527,19 @@ func (c *Config) ResolveTailnetRef(ref string) (string, error) {
 	return "", fmt.Errorf("no tailnet holds the ID or the alias %q", ref)
 }
 
-// ValidateBindAddress checks that addr is empty or a loopback host:port.
+// ValidateBindAddress checks that addr is empty or a loopback host:port with a port from 1
+// to 65535.
 func ValidateBindAddress(addr string) error {
 	if addr == "" {
 		return nil
 	}
-	host, _, err := net.SplitHostPort(addr)
+	host, portText, err := net.SplitHostPort(addr)
 	if err != nil {
 		return fmt.Errorf("invalid bind_address %q: %w", addr, err)
+	}
+	// The port reaches the nftables script, so it must be a plain integer.
+	if port, err := strconv.Atoi(portText); err != nil || port < 1 || port > 65535 {
+		return fmt.Errorf("invalid bind_address %q: the port must be an integer from 1 to 65535", addr)
 	}
 	ip := net.ParseIP(host)
 	if ip == nil || !ip.IsLoopback() {

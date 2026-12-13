@@ -438,3 +438,21 @@ func writeTemp(t *testing.T, content string) string {
 	f.Close()
 	return f.Name()
 }
+
+func TestValidateBindAddressRejectsAPortThatIsNotAnInteger(t *testing.T) {
+	for _, addr := range []string{"127.0.0.1:53\nflush ruleset", "127.0.0.1:0", "127.0.0.1:65536", "127.0.0.1:http", "127.0.0.1:"} {
+		if err := ValidateBindAddress(addr); err == nil {
+			t.Errorf("ValidateBindAddress(%q) = nil, want an error", addr)
+		}
+	}
+	if err := ValidateBindAddress("127.0.0.53:5354"); err != nil {
+		t.Errorf("ValidateBindAddress of a valid address = %v", err)
+	}
+}
+
+func TestTheLoaderRejectsABindAddressWithTextInThePort(t *testing.T) {
+	tmp := writeTemp(t, "version: 2\ntailnets: []\nresolver:\n  bind_address: \"127.0.0.1:53\\nflush ruleset\"\n")
+	if _, err := LoadConfig(tmp); err == nil {
+		t.Fatal("LoadConfig accepted a bind_address with a line break in the port")
+	}
+}

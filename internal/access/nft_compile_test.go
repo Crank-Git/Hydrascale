@@ -156,6 +156,30 @@ func TestCompileNftRejectsInvalidInput(t *testing.T) {
 	}
 }
 
+func TestCompileNftRejectsTextThatNftReadsAsACommand(t *testing.T) {
+	cases := map[string]func(*NftTopology){
+		"a port with a line break":        func(t *NftTopology) { t.DNSAddress = "127.0.0.1:53\nflush ruleset" },
+		"a port above 65535":              func(t *NftTopology) { t.DNSAddress = "127.0.0.1:70000" },
+		"a device name with a quote":      func(t *NftTopology) { t.Devices["alpha"] = `vh"; flush ruleset; "` },
+		"a device name with a line break": func(t *NftTopology) { t.Devices["alpha"] = "vh\nflush ruleset" },
+		"a guarded upstream with a quote": func(t *NftTopology) {
+			t.IPv6 = &NftIPv6{GuardedUpstreams: []string{`eth0" drop`}}
+		},
+		"a NAT address that is text": func(t *NftTopology) {
+			n := t.NAT["alpha"]
+			n.Address = "1.2.3.4\nflush ruleset"
+			t.NAT["alpha"] = n
+		},
+	}
+	for name, mutate := range cases {
+		topo := nftTestTopology()
+		mutate(&topo)
+		if _, err := CompileNft(RuleSet{}, topo); err == nil {
+			t.Errorf("CompileNft accepted %s", name)
+		}
+	}
+}
+
 func contains(list []string, want string) bool {
 	for _, s := range list {
 		if s == want {

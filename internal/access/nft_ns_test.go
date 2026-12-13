@@ -89,3 +89,16 @@ func TestApplyNftNamespaceWritesWhenTheTableIsAbsentAndNotWhenItMatches(t *testi
 		t.Fatalf("ApplyNftNamespace = %v, %v; want no write", wrote, err)
 	}
 }
+
+func TestCompileNftNamespaceRejectsTextThatNftReadsAsACommand(t *testing.T) {
+	topo := nsTopology()
+	topo.Veth = "vn\"\nflush ruleset"
+	if _, err := CompileNftNamespace(topo); err == nil {
+		t.Error("CompileNftNamespace accepted a device name with a quote")
+	}
+	topo = nsTopology()
+	topo.HostAddress = "10.0.0.1\nflush ruleset"
+	if _, err := CompileNftNamespace(topo); err == nil {
+		t.Error("CompileNftNamespace accepted a host address that is text")
+	}
+}

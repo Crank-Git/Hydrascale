@@ -160,12 +160,21 @@ func CompileNft(set RuleSet, topo NftTopology) (NftCompiled, error) {
 	}
 	observe := set.EffectiveMode() == ModeObserve
 
-	dnsHost, dnsPort, err := net.SplitHostPort(topo.DNSAddress)
+	dnsHost, dnsPortText, err := net.SplitHostPort(topo.DNSAddress)
 	if err != nil {
 		return NftCompiled{}, fmt.Errorf("invalid DNS forwarder bind address %q: %w", topo.DNSAddress, err)
 	}
+	// The port goes into the script as an integer, so no text of the address reaches nft.
+	dnsPort, err := strconv.Atoi(dnsPortText)
+	if err != nil || dnsPort < 1 || dnsPort > 65535 {
+		return NftCompiled{}, fmt.Errorf("invalid DNS forwarder bind address %q: the port must be an integer from 1 to 65535", topo.DNSAddress)
+	}
 	if ip := net.ParseIP(dnsHost); ip == nil || ip.To4() == nil {
 		return NftCompiled{}, fmt.Errorf("invalid DNS forwarder bind address %q: the nftables backend needs an IPv4 address", topo.DNSAddress)
+	}
+
+	if err := checkNftTopology(topo); err != nil {
+		return NftCompiled{}, err
 	}
 
 	v4Set := nftSet(nftPrivateRanges)
@@ -210,7 +219,7 @@ func CompileNft(set RuleSet, topo NftTopology) (NftCompiled, error) {
 	// FR-access-14: a namespace reaches the DNS forwarder without a rule.
 	for _, id := range ids {
 		for _, protocol := range []string{"udp", "tcp"} {
-			c.Input = append(c.Input, fmt.Sprintf("iifname %s ip daddr %s %s dport %s accept", quote(topo.Devices[id]), dnsHost, protocol, dnsPort))
+			c.Input = append(c.Input, fmt.Sprintf("iifname %s ip daddr %s %s dport %d accept", quote(topo.Devices[id]), dnsHost, protocol, dnsPort))
 		}
 	}
 	// Neighbour discovery is ICMPv6, so the closing drop would stop the solicitation for
@@ -362,4 +371,61 @@ func nftSet(prefixes []string) string {
 }
 
 // quote returns the name in double quotes, as nft reads an interface name.
+// Each caller checks the name with checkNftName first, so the name holds no quote and no
+// line break.
 func quote(name string) string { return `"` + name + `"` }
+
+// checkNftName returns an error when name holds a character outside [A-Za-z0-9_.:+-].
+// A quote or a line break in a name would end the string in the script that nft reads and
+// would start a new command, so the compiler rejects the name and does not escape it.
+func checkNftName(what, name string) error {
+	if name == "" {
+		return fmt.Errorf("invalid %s: the name is empty", what)
+	}
+	for _, c := range name {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case strings.ContainsRune("_.:+-", c):
+		default:
+			return fmt.Errorf("invalid %s %q: a name holds only the characters A-Z, a-z, 0-9, and _ . : + -", what, name)
+		}
+	}
+	return nil
+}
+
+// checkNftAddress returns an error when value is not an IP address. An address goes into
+// the script as text, so only a parsed address may reach it.
+func checkNftAddress(what, value string) error {
+	if net.ParseIP(value) == nil {
+		return fmt.Errorf("invalid %s %q: not an IP address", what, value)
+	}
+	return nil
+}
+
+// checkNftTopology returns an error when a name or an address of topo holds text that nft
+// would read as more than a name or an address.
+func checkNftTopology(topo NftTopology) error {
+	for _, id := range sortedIDs(topo.Devices) {
+		if err := checkNftName("veth device of tailnet "+id, topo.Devices[id]); err != nil {
+			return err
+		}
+	}
+	if topo.IPv6 != nil {
+		for _, upstream := range topo.IPv6.GuardedUpstreams {
+			if err := checkNftName("guarded upstream device", upstream); err != nil {
+				return err
+			}
+		}
+	}
+	for id, nat := range topo.NAT {
+		if err := checkNftAddress("NAT address of tailnet "+id, nat.Address); err != nil {
+			return err
+		}
+		if topo.IPv6 != nil {
+			if err := checkNftAddress("NAT IPv6 address of tailnet "+id, nat.Address6); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}

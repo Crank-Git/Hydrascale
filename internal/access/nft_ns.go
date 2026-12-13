@@ -46,11 +46,25 @@ type NftNamespaceCompiled struct {
 
 // CompileNftNamespace returns the NAT rules of the table inet hydrascale of one namespace
 // (FR-nft-37 to FR-nft-39). It is pure: the same input always produces the same output.
-// CompileNftNamespace returns an error when the source is not a CIDR network.
+// CompileNftNamespace returns an error when the source is not a CIDR network, when the device name holds a
+// character outside the set that checkNftName allows, or when an address is not an IP address.
 func CompileNftNamespace(topo NftNamespaceTopology) (NftNamespaceCompiled, error) {
 	_, ipnet, err := net.ParseCIDR(topo.Source)
 	if err != nil {
 		return NftNamespaceCompiled{}, fmt.Errorf("invalid network %q: %w", topo.Source, err)
+	}
+	if err := checkNftName("namespace veth device", topo.Veth); err != nil {
+		return NftNamespaceCompiled{}, err
+	}
+	if len(topo.Publish) > 0 {
+		if err := checkNftAddress("host address", topo.HostAddress); err != nil {
+			return NftNamespaceCompiled{}, err
+		}
+		if topo.HostAddress6 != "" {
+			if err := checkNftAddress("host IPv6 address", topo.HostAddress6); err != nil {
+				return NftNamespaceCompiled{}, err
+			}
+		}
 	}
 	var c NftNamespaceCompiled
 	c.Postrouting = append(c.Postrouting, fmt.Sprintf("ip saddr %s oifname %s masquerade", ipnet, quote("tailscale0")))
