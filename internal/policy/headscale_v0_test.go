@@ -1,0 +1,287 @@
+package policy
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// fakeHeadscaleV0 is a control server of Headscale 0.30. It serves /api/headscale/v0 and
+// it keeps /api/v1 only to record a call that the client must not make.
+// The answers follow hscontrol/api/headscale/v0/policy.go at commit
+// fe18c04eeecdd3caa017ce84e7df20cfa3d09166 of the Headscale source.
+type fakeHeadscaleV0 struct {
+	server *httptest.Server
+
+	mu       sync.Mutex
+	policy   string
+	etag     string
+	readOnly bool
+	invalid  string
+	calls    []string
+	headers  []http.Header
+	bodies   []string
+}
+
+func newFakeHeadscaleV0(t *testing.T, policy, etag string) (*fakeHeadscaleV0, *HeadscaleClient) {
+	t.Helper()
+	f := &fakeHeadscaleV0{policy: policy, etag: etag}
+	f.server = httptest.NewServer(http.HandlerFunc(f.serve))
+	t.Cleanup(f.server.Close)
+	return f, NewHeadscaleClient(f.server.URL, headscaleTestAPIKey)
+}
+
+func (f *fakeHeadscaleV0) problem(w http.ResponseWriter, status int, code, detail, details string) {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(status)
+	if details == "" {
+		details = "{}"
+	}
+	body, _ := json.Marshal(map[string]any{"status": status, "code": code, "detail": detail, "title": code, "type": "about:blank"})
+	// The details object is spliced in as raw JSON.
+	out := strings.TrimSuffix(string(body), "}") + `,"details":` + details + "}"
+	io.WriteString(w, out)
+}
+
+func (f *fakeHeadscaleV0) serve(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	body, _ := io.ReadAll(r.Body)
+	f.calls = append(f.calls, r.Method+" "+r.URL.RequestURI())
+	f.headers = append(f.headers, r.Header.Clone())
+	f.bodies = append(f.bodies, string(body))
+	w.Header().Set("Headscale-Version", "0.30.0")
+
+	switch {
+	case r.URL.Path == "/api/headscale/v0/version":
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"version":"0.30.0"}`)
+	case r.URL.Path == "/api/headscale/v0/policy" && r.Method == http.MethodGet:
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("ETag", f.etag)
+		out, _ := json.Marshal(map[string]any{"policy": f.policy, "updated": nil, "mode": "database", "path": ""})
+		w.Write(out)
+	case r.URL.Path == "/api/headscale/v0/policy" && r.Method == http.MethodPut:
+		var in struct {
+			Policy string `json:"policy"`
+		}
+		json.Unmarshal(body, &in)
+		dry := r.URL.Query().Get("dryRun") == "true"
+		if f.invalid != "" {
+			f.problem(w, http.StatusBadRequest, "policy_invalid", "The policy is not valid. Nothing was changed.",
+				`{"policyErrors":[{"message":`+jsonString(f.invalid)+`,"line":3,"column":5}],"policyErrorCount":1,"failedTests":[],"failedTestCount":0,"testsNotRun":0}`)
+			return
+		}
+		if f.readOnly && !dry {
+			f.problem(w, http.StatusConflict, "policy_read_only", "The policy is read from /etc/headscale/acl.hujson. Edit that file.", "")
+			return
+		}
+		if match := r.Header.Get("If-Match"); !dry && match != "" && match != "*" && match != f.etag {
+			f.problem(w, http.StatusPreconditionFailed, "precondition_failed",
+				"The policy changed since its ETag was read; nothing was written. Read it again.", "")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if !dry {
+			f.policy = in.Policy
+			f.etag = `"` + "written" + `"`
+			w.Header().Set("ETag", f.etag)
+		}
+		out, _ := json.Marshal(map[string]any{"policy": in.Policy, "updated": nil, "mode": "database", "path": ""})
+		w.Write(out)
+	default:
+		w.Header().Del("Headscale-Version")
+		f.problem(w, http.StatusNotFound, "not_found", "No such path.", "")
+	}
+}
+
+func jsonString(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+func (f *fakeHeadscaleV0) called(prefix string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.calls {
+		if strings.Contains(c, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestHeadscaleRead_reads_the_policy_and_the_etag_through_the_v0_api_of_a_030_server(t *testing.T) {
+	f, client := newFakeHeadscaleV0(t, headscaleTestDocument, `"abc"`)
+
+	read, err := client.Read(context.Background())
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if read.Text != headscaleTestDocument {
+		t.Errorf("Read returned %q, want %q", read.Text, headscaleTestDocument)
+	}
+	if read.ETag != `"abc"` {
+		t.Errorf("ETag = %q, want the ETag header of the answer", read.ETag)
+	}
+	if !f.called("GET /api/headscale/v0/policy") {
+		t.Errorf("calls = %v, want a read of /api/headscale/v0/policy", f.calls)
+	}
+	if f.called("/api/v1/") {
+		t.Errorf("calls = %v, want no call to the deprecated /api/v1", f.calls)
+	}
+}
+
+func TestHeadscaleWrite_sends_if_match_through_the_v0_api_of_a_030_server(t *testing.T) {
+	f, client := newFakeHeadscaleV0(t, "{}", `"abc"`)
+
+	written, err := client.Write(context.Background(), headscaleTestDocument, `"abc"`)
+	if err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	if written.ETag != `"written"` {
+		t.Errorf("ETag = %q, want the ETag of the write answer", written.ETag)
+	}
+	if !f.called("PUT /api/headscale/v0/policy") {
+		t.Fatalf("calls = %v, want a PUT of /api/headscale/v0/policy", f.calls)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	last := len(f.calls) - 1
+	if got := f.headers[last].Get("If-Match"); got != `"abc"` {
+		t.Errorf("If-Match = %q, want the ETag of the read", got)
+	}
+	if got := f.headers[last].Get("Authorization"); got != "Bearer "+headscaleTestAPIKey {
+		t.Errorf("Authorization = %q, want the bearer token", got)
+	}
+	var sent struct {
+		Policy string `json:"policy"`
+	}
+	if err := json.Unmarshal([]byte(f.bodies[last]), &sent); err != nil || sent.Policy != headscaleTestDocument {
+		t.Errorf("request body = %q, want the document in the policy field", f.bodies[last])
+	}
+}
+
+func TestHeadscaleWrite_returns_the_conflict_error_of_the_tailscale_client_for_http_412(t *testing.T) {
+	_, client := newFakeHeadscaleV0(t, "{}", `"current"`)
+
+	_, err := client.Write(context.Background(), headscaleTestDocument, `"stale"`)
+	if !errors.Is(err, ErrPolicyConflict) {
+		t.Fatalf("Write returned %v, want an error that wraps ErrPolicyConflict", err)
+	}
+}
+
+func TestHeadscaleWrite_returns_the_file_mode_error_for_a_read_only_v0_policy(t *testing.T) {
+	f, client := newFakeHeadscaleV0(t, "{}", `"abc"`)
+	f.readOnly = true
+
+	_, err := client.Write(context.Background(), headscaleTestDocument, "")
+	if !errors.Is(err, ErrHeadscaleFileMode) {
+		t.Fatalf("Write returned %v, want ErrHeadscaleFileMode", err)
+	}
+}
+
+func TestHeadscaleCheck_uses_the_dry_run_of_the_v0_api_and_not_the_v1_check_route(t *testing.T) {
+	f, client := newFakeHeadscaleV0(t, "{}", `"abc"`)
+
+	if err := client.Check(context.Background(), headscaleTestDocument); err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if !f.called("PUT /api/headscale/v0/policy?dryRun=true") {
+		t.Errorf("calls = %v, want PUT /api/headscale/v0/policy?dryRun=true", f.calls)
+	}
+	if f.called("/api/v1/") {
+		t.Errorf("calls = %v, want no call to /api/v1/policy/check", f.calls)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.policy != "{}" {
+		t.Errorf("the dry run stored %q, want no change", f.policy)
+	}
+	if got := f.headers[len(f.calls)-1].Get("If-Match"); got != "" {
+		t.Errorf("If-Match = %q, want none on a dry run", got)
+	}
+}
+
+func TestHeadscaleCheck_returns_the_problems_and_their_lines_of_a_rejected_v0_policy(t *testing.T) {
+	f, client := newFakeHeadscaleV0(t, "{}", `"abc"`)
+	f.invalid = `unknown field "acl"`
+
+	err := client.Check(context.Background(), headscaleTestDocument)
+	if err == nil {
+		t.Fatal("Check returned no error, want the problems of the control server")
+	}
+	for _, want := range []string{`unknown field "acl"`, "line 3"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error %q does not hold %q", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), headscaleTestAPIKey) {
+		t.Errorf("the error holds the API key: %v", err)
+	}
+}
+
+func TestHeadscaleWrite_rejects_an_etag_for_a_029_server_and_sends_no_write(t *testing.T) {
+	var puts int
+	var mu sync.Mutex
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Method == http.MethodPut {
+			puts++
+		}
+		if r.URL.Path != "/api/v1/policy" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		io.WriteString(w, `{"policy":"{}"}`)
+	}))
+	t.Cleanup(server.Close)
+	client := NewHeadscaleClient(server.URL, headscaleTestAPIKey)
+
+	_, err := client.Write(context.Background(), headscaleTestDocument, `"abc"`)
+	if !errors.Is(err, ErrHeadscaleETagUnsupported) {
+		t.Fatalf("Write returned %v, want ErrHeadscaleETagUnsupported", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if puts != 0 {
+		t.Errorf("the client sent %d writes, want none", puts)
+	}
+}
+
+func TestHeadscaleRead_falls_back_to_the_v1_api_when_the_version_route_is_missing(t *testing.T) {
+	var mu sync.Mutex
+	var paths []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		paths = append(paths, r.URL.Path)
+		if r.URL.Path != "/api/v1/policy" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		io.WriteString(w, `{"policy":"{}"}`)
+	}))
+	t.Cleanup(server.Close)
+	client := NewHeadscaleClient(server.URL, headscaleTestAPIKey)
+
+	read, err := client.Read(context.Background())
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if read.ETag != "" {
+		t.Errorf("ETag = %q, want none from a 0.29 server", read.ETag)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(paths) == 0 || paths[len(paths)-1] != "/api/v1/policy" {
+		t.Errorf("paths = %v, want the read through /api/v1/policy", paths)
+	}
+}

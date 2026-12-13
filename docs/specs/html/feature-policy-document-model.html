@@ -339,7 +339,10 @@ body.rv-open .layout { padding-right:21rem; }
 </li>
 <li>[ ] Serializing a model that received no edit returns the exact input bytes.
 </li>
+<li>[ ] The console writes each grant <code>ip</code> entry with one port or one port range, for
+</li>
 </ul>
+<p>example <code>"tcp:80", "tcp:443"</code>. Headscale 0.30 rejects <code>"tcp:80,443"</code>.</p>
 <h3 id="policy-document-model-out-of-scope">Out of scope</h3>
 <ul>
 <li>Any console screen. <code>features/12-visual-acl-editor.md</code> and

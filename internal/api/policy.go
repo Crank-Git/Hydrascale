@@ -87,7 +87,8 @@ func (s *Server) handlePolicyRead(w http.ResponseWriter, r *http.Request) {
 			writePolicyError(w, "the policy read", err)
 			return
 		}
-		writeJSON(w, PolicyResponse{ID: target.id, Kind: target.kind, Document: document, WriteAvailable: true})
+		// The ETag value is empty for Headscale 0.29, which serves /api/v1 alone.
+		writeJSON(w, PolicyResponse{ID: target.id, Kind: target.kind, Document: document.Text, ETag: document.ETag, WriteAvailable: true})
 		return
 	}
 
@@ -152,13 +153,6 @@ func (s *Server) handlePolicyWrite(w http.ResponseWriter, r *http.Request) {
 		writeRefusal(w, "document is required")
 		return
 	}
-	// The Headscale control server holds no ETag value, therefore an etag in the body is
-	// a value that the daemon cannot honour. The route rejects it and corrects it never.
-	if target.kind == KindHeadscale && req.ETag != "" {
-		writeRefusal(w, "etag is a Tailscale value, and the tailnet "+target.id+" uses a Headscale control server")
-		return
-	}
-
 	result, err := s.validate(r.Context(), target, req.Document)
 	s.recordCredentialResult(target.id, err)
 	if err != nil {
@@ -172,12 +166,15 @@ func (s *Server) handlePolicyWrite(w http.ResponseWriter, r *http.Request) {
 
 	response := PolicyResponse{ID: target.id, Kind: target.kind, Document: req.Document, WriteAvailable: true}
 	if target.kind == KindHeadscale {
-		err := s.headscaleClient(target).Write(r.Context(), req.Document)
+		// Headscale 0.30 and later hold an ETag value, as Tailscale does. A Headscale 0.29
+		// control server holds none, and the client then refuses the value and sends no write.
+		written, err := s.headscaleClient(target).Write(r.Context(), req.Document, req.ETag)
 		s.recordCredentialResult(target.id, err)
 		if err != nil {
 			writePolicyError(w, "the policy write", err)
 			return
 		}
+		response.ETag = written.ETag
 	} else {
 		written, err := s.tailscaleClient(target).WritePolicy(r.Context(), req.Document, req.ETag)
 		s.recordCredentialResult(target.id, err)
@@ -854,6 +851,8 @@ func writePolicyError(w http.ResponseWriter, operation string, err error) {
 	switch {
 	case errors.Is(err, policy.ErrPolicyConflict):
 		writeError(w, http.StatusConflict, "the policy changed since the read: read the policy again and apply the change to the new document")
+	case errors.Is(err, policy.ErrHeadscaleETagUnsupported):
+		writeError(w, http.StatusBadRequest, "etag is not valid for this control server: "+err.Error())
 	case errors.Is(err, policy.ErrNoCredential), errors.Is(err, policy.ErrHeadscaleFileMode):
 		writeError(w, http.StatusConflict, err.Error())
 	default:
