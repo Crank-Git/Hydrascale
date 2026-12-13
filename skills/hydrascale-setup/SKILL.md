@@ -122,8 +122,16 @@ The operator sets these keys in `/etc/hydrascale/config.yaml` most often:
 | `route_table` | The routing table that holds every host route of the daemon. When the key is absent, the daemon writes into the main table. |
 | `ipv6` | When `true`, the daemon sets `net.ipv6.conf.all.forwarding` on a kernel older than Linux 6.17. |
 | `host_dns.mode` | `hosts` writes the peer names into `/etc/hosts`. `resolved` registers the peer domains with `systemd-resolved`. |
+| `firewall_backend` | `iptables` or `nftables`. The default is `iptables`. With `nftables`, the daemon runs a preflight check and needs the program `nft`, and it needs no `iptables` program. A change takes effect at a restart. |
 | `socket_group` | The Unix group that reaches the control socket without root. |
 | `tailnets[].publish` | The ports of the host that the peers of the tailnet reach, such as `["tcp/22"]`. The tailnet needs host access and a local rule `from: <tailnet-id>, to: host` that covers each entry. |
+
+With `firewall_backend: nftables`, the daemon records two events that the operator reads
+after the start. The event `access.foreign_drop` reports a table of another program that
+can drop tailnet traffic. The event `access.tailscaled_mode` reports a `tailscaled` that
+wrote no native nftables rules. For both, print the diagnosis of the skill
+`hydrascale-troubleshoot`. The daemon refuses to start while a foreign drop holds the hook
+`forward`, and the message names two remedies.
 
 **Warning — membership of `socket_group` gives the access of root.** A member sends a
 command to the daemon, and the daemon runs as root. State this risk before you print a

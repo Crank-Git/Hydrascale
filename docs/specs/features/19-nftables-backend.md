@@ -90,7 +90,7 @@ accepts it. The operator answered "Refuse + guide", the same as for the Docker c
   chain `ts-input`. The message names the chain and two remedies: run
   `tailscale set --netfilter-mode=nodivert` on the host `tailscaled`, or set
   `firewall_backend: iptables` in Hydrascale.
-- With host access off for every tailnet, the daemon starts, because a replies never reach
+- With host access off for every tailnet, the daemon starts, because a reply never reaches
   the host.
 - After the start, a new hook of `ts-input` does not stop the daemon. The event
   `access.foreign_drop` reports it with the remedies. The decision adds no new event.
@@ -117,8 +117,8 @@ accepts it. The operator answered "Refuse + guide", the same as for the Docker c
 - **FR-nft-2** — The key accepts the values `iptables` and `nftables`. The key defaults to
   `iptables`, and an absent key means `iptables`.
 - **FR-nft-3** — The daemon rejects any other value when it loads the file. The message
-  names the key and the value, and it lists the two valid values. The validation reports
-  every failure of the file together.
+  names the key and the value, and it lists the two valid values. The loader stops at the first
+  failure of the file and reports that failure.
 - **FR-nft-4** — With `firewall_backend: iptables`, the daemon writes the rules that
   `features/05-reachability-model.md` and `features/17-published-ports.md` state, and it
   writes no nftables object.
@@ -638,6 +638,11 @@ Then the worker runs two checks that this feature adds:
 Cell 3 and cell 4 also read `nft list ruleset` and record the table `inet hydrascale`.
 A change of the Docker backend needs a restart of Docker and, as the troubleshooting page
 states, a restart of the host when the `FORWARD` policy stays `DROP`.
+
+### The matrix results
+
+The results of the four cells are recorded at the batch gate of epic #490. The record holds
+the `docker info` output and the `nft list ruleset` output of each cell.
 
 ## Sub-issues
 
