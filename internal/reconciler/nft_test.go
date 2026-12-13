@@ -2,12 +2,14 @@ package reconciler
 
 import (
 	"errors"
+	"net"
 	"strings"
 	"testing"
 	"time"
 
 	"hydrascale/internal/access"
 	"hydrascale/internal/config"
+	"hydrascale/internal/execx"
 	"hydrascale/internal/namespaces"
 )
 
@@ -158,5 +160,70 @@ func TestTheNftablesBackendBuildsTheNftWriterAndNoIptablesWriter(t *testing.T) {
 		WithFirewallBackend(config.BackendNftables))
 	if _, ok := r.access.(*access.NftWriter); !ok || r.access6 != nil {
 		t.Errorf("access = %T, access6 = %v; want the NftWriter and no IPv6 writer", r.access, r.access6)
+	}
+}
+
+func TestTheNftablesBackendWritesTheNATRulesOfTheHostIntoTheTable(t *testing.T) {
+	r, w := nftWriterReconciler(t, "", newMockNS())
+	r.ipv6 = &fakeIPv6Host{host: upstreamHost(true), log: &callLog{}}
+
+	if err := r.Reconcile(); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.applied) != 1 {
+		t.Fatalf("the tick wrote %d times, want one write", len(w.applied))
+	}
+	nft := w.applied[0].Nft
+	index := namespaces.VethIndex(namespaces.GetNamespaceName("alpha"))
+	_, source, _, _, _ := namespaces.VethIPs("10.200.0.0/16", index)
+	_, ipnet, _ := net.ParseCIDR(source)
+	if want := "ip saddr " + ipnet.String() + " masquerade"; !contains(nft.Postrouting, want) {
+		t.Errorf("postrouting holds no %q: %v", want, nft.Postrouting)
+	}
+	_, _, _, prefix6 := namespaces.VethIPv6(index)
+	if want := "ip6 saddr " + prefix6 + " masquerade"; !contains(nft.Postrouting, want) {
+		t.Errorf("postrouting holds no %q: %v", want, nft.Postrouting)
+	}
+	if len(nft.Prerouting) != 4 {
+		t.Errorf("prerouting holds %d rules, want the IPv4 and IPv6 listen rule of each of two tailnets: %v", len(nft.Prerouting), nft.Prerouting)
+	}
+}
+
+func TestTheNftablesBackendRunsNoIptablesForwardPath(t *testing.T) {
+	ns := newMockNS()
+	r, _ := nftWriterReconciler(t, "", ns)
+
+	if err := r.Reconcile(); err != nil {
+		t.Fatal(err)
+	}
+	if len(ns.pathNames) != 0 {
+		t.Errorf("EnsureForwardPath ran for %v with the backend nftables, want none", ns.pathNames)
+	}
+}
+
+func TestTheNftablesBackendWritesTheNamespaceTableThroughTheManager(t *testing.T) {
+	rec := execx.NewRecorder(t)
+	m := &namespaces.RealManager{Runner: rec, FirewallBackend: config.BackendNftables}
+	r := New(writeAccessConfig(t, "", "alpha"), m, newMockDaemon(), newMockRouting(), time.Second, nil, "10.200.0.0/16",
+		WithFirewallBackend(config.BackendNftables))
+	_, nsVeth := namespaces.VethNames(namespaces.GetNamespaceName("alpha"))
+	ns := namespaces.GetNamespaceName("alpha")
+	rec.Script(execx.Result{}, "ip", "netns", "exec", ns, "sysctl", "-w", "net.ipv4.ip_forward=1")
+	rec.Script(execx.Result{Output: []byte("Error: No such file or directory\n"), Err: errors.New("exit status 1")},
+		"ip", "netns", "exec", ns, "nft", "-j", "list", "table", "inet", "hydrascale")
+	rec.Script(execx.Result{}, "ip", "netns", "exec", ns, "nft", "-f", "-")
+
+	index := namespaces.VethIndex(ns)
+	if err := r.writeHostAccess("alpha", ns, index, nil); err != nil {
+		t.Fatalf("writeHostAccess: %v", err)
+	}
+	var script string
+	for _, c := range rec.Calls() {
+		if len(c.Stdin) > 0 {
+			script = string(c.Stdin)
+		}
+	}
+	if !strings.Contains(script, `iifname "`+nsVeth+`" udp dport 53 dnat ip to 100.100.100.100:53`) {
+		t.Errorf("the reconciler did not write the namespace table through the manager:\n%s", script)
 	}
 }

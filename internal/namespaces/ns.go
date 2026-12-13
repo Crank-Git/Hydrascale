@@ -16,6 +16,7 @@ import (
 
 	"hydrascale/internal/access"
 	"hydrascale/internal/execx"
+	"hydrascale/internal/nftables"
 )
 
 // Manager defines the interface for network namespace operations.
@@ -35,14 +36,20 @@ type Manager interface {
 type RealManager struct {
 	Runner execx.Runner
 	// FirewallBackend holds the value of the key firewall_backend: "iptables" or
-	// "nftables". An empty value means "iptables". The field changes no behaviour yet; the
-	// nftables writer of issue #516 reads it.
+	// "nftables". An empty value means "iptables". With "nftables", the NAT rules of the
+	// namespaces live in the tables inet hydrascale, and this manager runs no iptables command
+	// for them.
 	FirewallBackend string
 }
 
 // NewRealManager returns a new RealManager that runs each command on the host.
 func NewRealManager() *RealManager {
 	return &RealManager{Runner: execx.OSRunner{}}
+}
+
+// nftables reports whether the key firewall_backend selects the nftables backend.
+func (m *RealManager) nftables() bool {
+	return m.FirewallBackend == "nftables"
 }
 
 // runner returns the command runner. A RealManager with no Runner runs on the host.
@@ -345,6 +352,11 @@ func (m *RealManager) SetupVeth(nsName string, index int, infraSubnet string) er
 // The forward path also holds the listen forward rule, which sends inbound UDP for the
 // listen port of the namespace to the namespace. See ListenPort.
 func (m *RealManager) EnsureForwardPath(nsName string, index int, infraSubnet string) ([]string, error) {
+	// With the backend nftables, the host table holds these rules and the reconciler writes
+	// the table in one transaction (FR-nft-40), so this path has nothing to write.
+	if m.nftables() {
+		return nil, nil
+	}
 	_, nsIP, _, nsAddr, err := VethIPs(infraSubnet, index)
 	if err != nil {
 		return nil, err
@@ -507,6 +519,10 @@ func (m *RealManager) SetupHostAccess(nsName string, index int, infraSubnet stri
 		return fmt.Errorf("host-access: enable forwarding in %s: %v (%s)", nsName, err, out)
 	}
 
+	if m.nftables() {
+		return m.setupNftHostAccess(nsName, nsVeth, nsIPRange, hostIP, index, publish, ipv6)
+	}
+
 	// Masquerade on tailscale0
 	if _, err := m.run("ip", "netns", "exec", nsName, "iptables", "-t", "nat", "-C", "POSTROUTING", "-s", nsIPRange, "-o", "tailscale0", "-j", "MASQUERADE"); err != nil {
 		if out, err := m.run("ip", "netns", "exec", nsName, "iptables", "-t", "nat", "-A", "POSTROUTING", "-s", nsIPRange, "-o", "tailscale0", "-j", "MASQUERADE"); err != nil {
@@ -544,6 +560,69 @@ func (m *RealManager) SetupHostAccess(nsName string, index int, infraSubnet stri
 	}
 	log.Printf("Set up host access rules for namespace %s", nsName)
 	return nil
+}
+
+// setupNftHostAccess writes the table inet hydrascale of the namespace: the masquerade on
+// tailscale0, the two DNS rules, and the published ports of both families (FR-nft-37 to
+// FR-nft-39). It writes the table only when it differs from the compiled table, so a
+// published port that the configuration no longer names leaves within one tick
+// (FR-nft-41). It writes resolv.conf as the iptables path does.
+// It returns an error that wraps ErrPublishedPorts when a publish entry is invalid, and
+// any other error when the table write fails.
+func (m *RealManager) setupNftHostAccess(nsName, nsVeth, nsIPRange, hostIP string, index int, publish []string, ipv6 bool) error {
+	var errs []error
+	var ports []access.PublishedPort
+	for _, entry := range publish {
+		p, err := access.ParsePublishPort(entry)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("publish entry %q: %w", entry, err))
+			continue
+		}
+		ports = append(ports, p)
+	}
+	topo := access.NftNamespaceTopology{Veth: nsVeth, Source: nsIPRange, HostAddress: hostIP, Publish: ports}
+	if ipv6 {
+		_, _, topo.HostAddress6, _ = VethIPv6(index)
+	}
+	var writeErr error
+	compiled, err := access.CompileNftNamespace(topo)
+	if err == nil {
+		_, err = access.ApplyNftNamespace(context.Background(), nsRunner{inner: m.runner(), ns: nsName}, compiled)
+	}
+	if err != nil {
+		writeErr = fmt.Errorf("host-access: write the nftables table in %s: %w", nsName, err)
+	}
+
+	if err := WriteNamespaceResolvConf(nsName); err != nil {
+		log.Printf("host-access: failed to write resolv.conf for %s: %v", nsName, err)
+	}
+	if writeErr != nil {
+		return writeErr
+	}
+	if publishErr := errors.Join(errs...); publishErr != nil {
+		return fmt.Errorf("%w in %s: %w", ErrPublishedPorts, nsName, publishErr)
+	}
+	log.Printf("Set up host access rules for namespace %s", nsName)
+	return nil
+}
+
+// nsRunner runs each nft command inside a network namespace through ip netns exec. It
+// passes standard input to the command.
+type nsRunner struct {
+	inner execx.Runner
+	ns    string
+}
+
+func (n nsRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return n.inner.Run(ctx, "ip", append([]string{"netns", "exec", n.ns, name}, args...)...)
+}
+
+func (n nsRunner) RunInput(ctx context.Context, stdin []byte, name string, args ...string) ([]byte, error) {
+	in, ok := n.inner.(execx.InputRunner)
+	if !ok {
+		return nil, errors.New("the command runner cannot send standard input")
+	}
+	return in.RunInput(ctx, stdin, "ip", append([]string{"netns", "exec", n.ns, name}, args...)...)
 }
 
 // natFamily holds the command of one address family and the host side veth address in
@@ -751,6 +830,12 @@ func (m *RealManager) TeardownHostAccess(nsName string, index int, infraSubnet s
 	var forwarding error
 	if out, err := m.run("ip", "netns", "exec", nsName, "sysctl", "-w", "net.ipv4.ip_forward=0"); err != nil {
 		forwarding = fmt.Errorf("host-access: disable forwarding in %s: %v (%s)", nsName, err, out)
+	}
+
+	// With the backend nftables, the namespace table holds every host access rule, and the
+	// table leaves as a whole (FR-nft-21).
+	if m.nftables() {
+		return errors.Join(forwarding, nftables.DeleteTable(context.Background(), nsRunner{inner: m.runner(), ns: nsName}, access.NftFamily, access.NftTable))
 	}
 
 	errs := []error{

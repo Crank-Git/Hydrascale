@@ -98,6 +98,11 @@ func PlanRemoval(id string, infraSubnet string, stateBase string) (RemovalPlan, 
 // teardownVethRules deletes every rule that vethTeardownRules names and returns the failed
 // deletes together.
 func (m *RealManager) teardownVethRules(nsName string, infraSubnet string) []error {
+	// With the backend nftables, the host table holds no rule for a namespace that the
+	// configuration no longer declares, because the next write replaces the whole table.
+	if m.nftables() {
+		return nil
+	}
 	rules, err := vethTeardownRules(nsName, infraSubnet)
 	if err != nil {
 		return []error{err}

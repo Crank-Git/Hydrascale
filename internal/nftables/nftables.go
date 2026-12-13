@@ -155,6 +155,26 @@ func (r Rule) UsesXT() bool {
 	return false
 }
 
+// JumpTargets returns the chain that each jump or goto statement of the rule names, in the
+// order of the rule.
+func (r Rule) JumpTargets() []string {
+	var targets []string
+	for _, e := range r.Expr {
+		var one map[string]struct {
+			Target string `json:"target"`
+		}
+		if json.Unmarshal(e, &one) != nil {
+			continue
+		}
+		for _, kind := range []string{"jump", "goto"} {
+			if v, ok := one[kind]; ok && v.Target != "" {
+				targets = append(targets, v.Target)
+			}
+		}
+	}
+	return targets
+}
+
 // Ruleset is the decoded form of the JSON that `nft -j` prints.
 type Ruleset struct {
 	Tables []Table

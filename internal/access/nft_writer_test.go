@@ -16,8 +16,8 @@ var absentTable = execx.Result{
 	Err:    errors.New("exit status 1"),
 }
 
-// tableJSON returns the output of `nft -j list table` for a table whose two chains hold
-// the marker rule with the fingerprint.
+// tableJSON returns the output of `nft -j list table` for a table whose four chains hold
+// the marker rule. The two NAT chains hold the mark of the forward chain.
 func tableJSON(forwardMark, inputMark string) execx.Result {
 	rule := func(chain, mark string) string {
 		return `{"rule":{"family":"inet","table":"hydrascale","chain":"` + chain + `","handle":2,"comment":"hydrascale:` + mark + `","expr":[]}}`
@@ -27,7 +27,11 @@ func tableJSON(forwardMark, inputMark string) execx.Result {
 		`{"chain":{"family":"inet","table":"hydrascale","name":"forward","handle":1,"type":"filter","hook":"forward","prio":-10,"policy":"accept"}},` +
 		rule("forward", forwardMark) + `,` +
 		`{"chain":{"family":"inet","table":"hydrascale","name":"input","handle":2,"type":"filter","hook":"input","prio":-10,"policy":"accept"}},` +
-		rule("input", inputMark) + `]}`)}
+		rule("input", inputMark) + `,` +
+		`{"chain":{"family":"inet","table":"hydrascale","name":"prerouting","handle":3,"type":"nat","hook":"prerouting","prio":-100,"policy":"accept"}},` +
+		rule("prerouting", forwardMark) + `,` +
+		`{"chain":{"family":"inet","table":"hydrascale","name":"postrouting","handle":4,"type":"nat","hook":"postrouting","prio":100,"policy":"accept"}},` +
+		rule("postrouting", forwardMark) + `]}`)}
 }
 
 func nftCompiledFixture(t *testing.T) Compiled {
@@ -119,8 +123,8 @@ func TestNftCheckReportsEachChainThatDiffers(t *testing.T) {
 	rec := execx.NewRecorder(t)
 	rec.Script(absentTable, "nft", listTableArgs...)
 	diffs, err := (&NftWriter{Runner: rec}).Check(context.Background(), c)
-	if err != nil || len(diffs) != 2 {
-		t.Fatalf("Check = %v, %v; want two differences", diffs, err)
+	if err != nil || len(diffs) != 4 {
+		t.Fatalf("Check = %v, %v; want four differences", diffs, err)
 	}
 
 	rec = execx.NewRecorder(t)

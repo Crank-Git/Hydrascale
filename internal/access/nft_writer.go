@@ -31,7 +31,7 @@ func (w *NftWriter) runner() CommandRunner {
 }
 
 // nftChains lists the chains that carry a marker rule.
-var nftChains = []string{NftChainForward, NftChainInput}
+var nftChains = []string{NftChainForward, NftChainInput, NftChainPrerouting, NftChainPostrouting}
 
 // Apply makes the table hold the compiled rule set of c.Nft.
 // Apply writes only when the marker rule of a chain differs from the compiled
@@ -48,7 +48,7 @@ func (w *NftWriter) Apply(ctx context.Context, c Compiled) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if live[NftChainForward] == want && live[NftChainInput] == want {
+	if tableCurrent(live, want) {
 		return Result{}, nil
 	}
 	if err := nftables.Apply(ctx, w.runner(), c.Nft.Script()); err != nil {
@@ -112,4 +112,14 @@ func (w *NftWriter) liveFingerprints(ctx context.Context) (map[string]string, er
 // cutMarker returns the fingerprint of a marker comment.
 func cutMarker(comment string) (string, bool) {
 	return strings.CutPrefix(comment, markerPrefix)
+}
+
+// tableCurrent reports whether every chain of the table holds the marker rule of want.
+func tableCurrent(live map[string]string, want string) bool {
+	for _, chain := range nftChains {
+		if live[chain] != want {
+			return false
+		}
+	}
+	return true
 }

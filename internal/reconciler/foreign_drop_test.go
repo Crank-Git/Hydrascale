@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"hydrascale/internal/access"
 	"hydrascale/internal/config"
 	"hydrascale/internal/execx"
 )
@@ -54,6 +55,9 @@ func TestTheReconcilerRecordsTheForeignDropOfAnIptablesNftTable(t *testing.T) {
 	}
 	if !strings.Contains(got[0].Message, "ip filter FORWARD") {
 		t.Errorf("message %q does not name ip filter FORWARD", got[0].Message)
+	}
+	if !strings.Contains(got[0].Message, access.ForeignDropRemedies) {
+		t.Errorf("message %q does not name the remedies", got[0].Message)
 	}
 }
 
@@ -118,5 +122,44 @@ func TestTheReconcilerReadsNoRulesetOnTheIptablesBackend(t *testing.T) {
 		if c.Name == "nft" {
 			t.Errorf("ran %s on the iptables backend", c)
 		}
+	}
+}
+
+func TestTheReconcilerRecordsTheHookOfTsInputWithTheRemedies(t *testing.T) {
+	rec := execx.NewRecorder(t)
+	r := nftReconciler(t, config.BackendNftables, rec)
+	r.configPath = writeAccessConfig(t, "host_access: true\n", "alpha")
+	rec.Script(execx.Result{Output: []byte(`{"nftables":[` +
+		`{"chain":{"family":"ip","table":"filter","name":"INPUT","type":"filter","hook":"input","prio":0,"policy":"accept"}},` +
+		`{"rule":{"family":"ip","table":"filter","chain":"INPUT","expr":[{"jump":{"target":"ts-input"}}]}}]}`)},
+		"nft", "-j", "list", "ruleset")
+
+	if err := r.Reconcile(); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	got := foreignDropEvents(r)
+	if len(got) != 1 {
+		t.Fatalf("recorded %d access.foreign_drop events, want 1", len(got))
+	}
+	for _, want := range []string{"ip filter INPUT jumps to ts-input", access.TailscaleHookRemedies} {
+		if !strings.Contains(got[0].Message, want) {
+			t.Errorf("message %q does not hold %q", got[0].Message, want)
+		}
+	}
+}
+
+func TestTheReconcilerRecordsNoHookOfTsInputWithoutHostAccess(t *testing.T) {
+	rec := execx.NewRecorder(t)
+	r := nftReconciler(t, config.BackendNftables, rec)
+	rec.Script(execx.Result{Output: []byte(`{"nftables":[` +
+		`{"chain":{"family":"ip","table":"filter","name":"INPUT","type":"filter","hook":"input","prio":0,"policy":"accept"}},` +
+		`{"rule":{"family":"ip","table":"filter","chain":"INPUT","expr":[{"jump":{"target":"ts-input"}}]}}]}`)},
+		"nft", "-j", "list", "ruleset")
+
+	if err := r.Reconcile(); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	if got := foreignDropEvents(r); len(got) != 0 {
+		t.Errorf("recorded %v, want none", got)
 	}
 }

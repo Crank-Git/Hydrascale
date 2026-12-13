@@ -432,6 +432,9 @@ func New(configPath string, ns namespaces.Manager, dm daemon.Manager, rt routing
 	// Only a Reconciler that drives the live host writes the chains. A test that passes a
 	// namespace manager double gets no writer, and it sets one with SetChainWriter.
 	if real, ok := ns.(*namespaces.RealManager); ok {
+		// The manager holds the firewall backend, so the namespace rules follow the key.
+		r.setupHostAccess = real.SetupHostAccess
+		r.teardownHostAccess = real.TeardownHostAccess
 		// The nftables backend writes the IPv4 and the IPv6 rules into one table, so one
 		// writer holds both and access6 stays nil.
 		if r.FirewallBackend() == config.BackendNftables {
@@ -1460,7 +1463,9 @@ func (r *Reconciler) reportNotAuthenticated(actual map[string]*TailnetState, for
 // namespace again. Risk R7 names this. ensureForwardPath runs on a namespace that already
 // exists, so the repair arrives on the next tick.
 func (r *Reconciler) ensureForwardPath(desired map[string]config.Tailnet, actual map[string]*TailnetState) {
-	if r.path == nil {
+	// With the backend nftables, the host table holds the forward path, and the table write of
+	// the same tick repairs it (FR-nft-40, FR-nft-41).
+	if r.path == nil || r.FirewallBackend() == config.BackendNftables {
 		return
 	}
 	for id := range desired {

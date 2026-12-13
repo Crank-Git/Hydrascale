@@ -16,6 +16,10 @@ const (
 	NftTable        = "hydrascale"
 	NftChainForward = "forward"
 	NftChainInput   = "input"
+	// The two NAT chains hold the masquerade and the listen forward rules of the host
+	// (FR-nft-34 to FR-nft-36).
+	NftChainPrerouting  = "prerouting"
+	NftChainPostrouting = "postrouting"
 )
 
 // nftPriority is the priority of the two filter chains. Docker and iptables-nft write
@@ -56,6 +60,21 @@ type NftTopology struct {
 	// path, and the compiler then writes no IPv6 rule for the internet destination and no
 	// guard.
 	IPv6 *NftIPv6
+	// NAT maps a tailnet identifier to the address facts that the NAT rules of the host
+	// need. A tailnet with no entry gets no NAT rule.
+	NAT map[string]NftNAT
+}
+
+// NftNAT holds the veth addresses of one namespace.
+type NftNAT struct {
+	// Source is the /30 network of the veth pair, in CIDR form. The masquerade rule matches it.
+	Source string
+	// Address is the IPv4 address of the namespace side of the veth pair, without a prefix length.
+	Address string
+	// Prefix6 is the /64 network of the IPv6 veth pair, in CIDR form.
+	Prefix6 string
+	// Address6 is the IPv6 address of the namespace side of the veth pair, without a prefix length.
+	Address6 string
 }
 
 // NftIPv6 holds the IPv6 facts that CompileNft needs, as TopologyIPv6 holds them for the
@@ -68,18 +87,20 @@ type NftIPv6 struct {
 	GuardedUpstreams []string
 }
 
-// NftCompiled holds the rules of the two filter chains of the table, one rule for each
+// NftCompiled holds the rules of the four chains of the table, one rule for each
 // element and without the marker rule. The Writer adds the marker rule.
 type NftCompiled struct {
-	Forward []string
-	Input   []string
+	Forward     []string
+	Input       []string
+	Prerouting  []string
+	Postrouting []string
 }
 
 // Fingerprint returns a value that changes when any rule of the compiled set changes.
 // The value is stable, because CompileNft emits the rules in a fixed order.
 func (c NftCompiled) Fingerprint() string {
 	sum := sha256.New()
-	for _, rules := range [][]string{c.Forward, c.Input} {
+	for _, rules := range [][]string{c.Forward, c.Input, c.Prerouting, c.Postrouting} {
 		for _, rule := range rules {
 			sum.Write([]byte(rule))
 			sum.Write([]byte{'\n'})
@@ -89,24 +110,29 @@ func (c NftCompiled) Fingerprint() string {
 	return hex.EncodeToString(sum.Sum(nil))[:16]
 }
 
-// Script returns the text that `nft -f -` reads for the filter chains of the table.
-// The text adds the table, flushes it, defines both chains, and writes the marker rule
-// and then the rules of each chain. The kernel applies the whole text as one transaction.
+// Script returns the text that `nft -f -` reads for the four chains of the table.
+// The text adds the table, flushes it, defines the chains, and writes the marker rule
+// and then the rules of each chain. The NAT rules and the filter rules share one
+// transaction (FR-nft-40). The kernel applies the whole text as one transaction.
 func (c NftCompiled) Script() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "add table %s %s\n", NftFamily, NftTable)
 	fmt.Fprintf(&b, "flush table %s %s\n", NftFamily, NftTable)
 	mark := markerPrefix + c.Fingerprint()
 	for _, chain := range []struct {
-		name  string
-		hook  string
-		rules []string
+		name     string
+		typ      string
+		hook     string
+		priority string
+		rules    []string
 	}{
-		{NftChainForward, "forward", c.Forward},
-		{NftChainInput, "input", c.Input},
+		{NftChainForward, "filter", "forward", strconv.Itoa(nftPriority), c.Forward},
+		{NftChainInput, "filter", "input", strconv.Itoa(nftPriority), c.Input},
+		{NftChainPrerouting, "nat", "prerouting", "dstnat", c.Prerouting},
+		{NftChainPostrouting, "nat", "postrouting", "srcnat", c.Postrouting},
 	} {
-		fmt.Fprintf(&b, "add chain %s %s %s { type filter hook %s priority %d; policy accept; }\n",
-			NftFamily, NftTable, chain.name, chain.hook, nftPriority)
+		fmt.Fprintf(&b, "add chain %s %s %s { type %s hook %s priority %s; policy accept; }\n",
+			NftFamily, NftTable, chain.name, chain.typ, chain.hook, chain.priority)
 		// nft rejects a rule that holds a comment and no statement, so the marker rule
 		// holds a counter. The counter gives the packet no verdict.
 		fmt.Fprintf(&b, "add rule %s %s %s counter comment \"%s\"\n", NftFamily, NftTable, chain.name, mark)
@@ -230,6 +256,10 @@ func CompileNft(set RuleSet, topo NftTopology) (NftCompiled, error) {
 		}
 	}
 
+	if err := c.compileNAT(ids, topo); err != nil {
+		return NftCompiled{}, err
+	}
+
 	// FR-nft-28 and FR-nft-29. The observe tail accepts after it logs, as ObserveTail
 	// explains.
 	for _, match := range []string{"iifname " + quote(nftDeviceMatch), "oifname " + quote(nftDeviceMatch)} {
@@ -240,6 +270,52 @@ func CompileNft(set RuleSet, topo NftTopology) (NftCompiled, error) {
 	c.Input = append(c.Input, nftTail("iifname "+quote(nftDeviceMatch), observe)...)
 
 	return c, nil
+}
+
+// compileNAT writes the masquerade rules and the listen forward rules of the host
+// (FR-nft-34 to FR-nft-36). The IPv6 rules follow the IPv6 facts of the topology, as the
+// iptables backend writes NAT66 only on a host with an IPv6 path.
+func (c *NftCompiled) compileNAT(ids []string, topo NftTopology) error {
+	for _, id := range ids {
+		nat, ok := topo.NAT[id]
+		if !ok {
+			continue
+		}
+		source, err := networkOf(nat.Source)
+		if err != nil {
+			return fmt.Errorf("tailnet %q: %w", id, err)
+		}
+		c.Postrouting = append(c.Postrouting, "ip saddr "+source+" masquerade")
+		if topo.IPv6 != nil {
+			prefix, err := networkOf(nat.Prefix6)
+			if err != nil {
+				return fmt.Errorf("tailnet %q: %w", id, err)
+			}
+			c.Postrouting = append(c.Postrouting, "ip6 saddr "+prefix+" masquerade")
+		}
+
+		// The fib match limits the rule to a packet for an address of the host, so a packet
+		// that the host forwards for a container keeps its destination (FR-access-43).
+		port, ok := topo.Ports[id]
+		if !ok {
+			continue
+		}
+		listen := fmt.Sprintf("iifname != %s fib daddr type local udp dport %d", quote(nftDeviceMatch), port)
+		c.Prerouting = append(c.Prerouting, fmt.Sprintf("%s dnat ip to %s:%d", listen, nat.Address, port))
+		if topo.IPv6 != nil {
+			c.Prerouting = append(c.Prerouting, fmt.Sprintf("%s dnat ip6 to [%s]:%d", listen, nat.Address6, port))
+		}
+	}
+	return nil
+}
+
+// networkOf returns the network of a CIDR string, so that a rule never holds host bits.
+func networkOf(cidr string) (string, error) {
+	_, ipnet, err := net.ParseCIDR(cidr)
+	if err != nil {
+		return "", fmt.Errorf("invalid network %q: %w", cidr, err)
+	}
+	return ipnet.String(), nil
 }
 
 // nftTail returns the rules that close a chain for the packets that match.
