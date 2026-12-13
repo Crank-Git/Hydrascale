@@ -28,7 +28,7 @@ Design lives in `docs/specs/`. Read `docs/specs/spec.md` and the relevant
 |---|---|
 | `cmd/hydrascale` | The command line interface: `init`, `apply`, `serve`, `install`, `tui`. |
 | `internal/reconciler` | The control loop. |
-| `internal/namespaces` | Namespaces, veth pairs, and the iptables rules that setup writes. |
+| `internal/namespaces` | Namespaces, veth pairs, and the firewall rules that setup writes. |
 | `internal/access` | The local rule model and the chain that enforces it. |
 | `internal/dns` | The unified resolver. |
 | `internal/hostaccess` | Route and hosts-file propagation to the host. |
@@ -89,15 +89,29 @@ Never call `exec.Command` directly in `internal/`. Call the `execx.Runner` that 
 package holds. A test replaces the runner and asserts the exact argument list. A direct
 call is untestable and it is rejected in review.
 
-### iptables
+### Firewall
 
-The daemon owns the chains `HYDRASCALE-FWD` and `HYDRASCALE-OUT`, and one jump rule into
-each of `FORWARD` and `INPUT`. It writes no other rule. It inserts the jump at position 1,
-which the operator decided on 2026-08-05. The position is not stable, because
-`ts-forward`, `DOCKER-USER` and `DOCKER-FORWARD` each take position 1 after the daemon
-starts. The reconciler therefore reads the position on each tick, records the event
-`access.jump_displaced` when the position changes, and writes the jump rule again when the
-parent chain holds none. It moves no rule of the operator.
+The key `firewall_backend` selects one of two backends. The values are `iptables` and
+`nftables`, and the default is `iptables`. The daemon reads the key when it starts.
+
+**The `iptables` backend.** The daemon owns the chains `HYDRASCALE-FWD` and
+`HYDRASCALE-OUT`, and one jump rule into each of `FORWARD` and `INPUT`. It writes no other
+rule. It inserts the jump at position 1, which the operator decided on 2026-08-05. The
+position is not stable, because `ts-forward`, `DOCKER-USER` and `DOCKER-FORWARD` each take
+position 1 after the daemon starts. The reconciler therefore reads the position on each
+tick, records the event `access.jump_displaced` when the position changes, and writes the
+jump rule again when the parent chain holds none. It moves no rule of the operator.
+
+**The `nftables` backend.** The daemon owns the table `inet hydrascale` on the host and in
+each namespace, and it changes no other table. It writes the table with `nft -f` in one
+transaction and reads it back with `nft -j list table`. The filter chains have the priority
+`-10`, so they run before the filter chains of Docker and of `iptables-nft`. An `accept` in
+one table does not stop a `drop` in another table, so the local rules drop the traffic that
+they do not allow. The table holds no jump rule, so the daemon records no
+`access.jump_displaced`. It records `access.foreign_drop` when a table of another program
+holds a base chain with the policy `drop` on the hook `forward` or `input`. Each namespace
+`tailscaled` starts with `TS_DEBUG_FIREWALL_MODE=nftables`. The specification is
+`docs/specs/features/19-nftables-backend.md`, which has `status: planned`.
 
 ### Errors
 
