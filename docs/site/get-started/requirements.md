@@ -27,7 +27,8 @@ The host needs these things:
   to the host. Most distribution kernels hold it. Some single-board kernels omit it, and
   route propagation then changes nothing.
 - **IP forwarding.** Run `sudo sysctl -w net.ipv4.ip_forward=1`. The preflight checks of
-  `hydrascale init` read this value and offer to set it. See
+  `hydrascale init` read this value and offer to set it. The daemon also sets the value
+  on each tick when the host holds another value. See
   [IP forwarding](../concepts/networking.md#ip-forwarding).
 - **IPv6, if you want it.** The host needs an IPv6 default route, and Linux 6.17 or
   later. An older kernel needs the key `ipv6: true`. See

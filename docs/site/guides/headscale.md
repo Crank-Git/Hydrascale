@@ -65,5 +65,6 @@ The namespace stays up, and the daemon manages it from that point.
   the Headscale instance. A direct connection through STUN works without the control
   server.
 - **The policy.** A policy write needs Headscale v0.29 or later, and
-  `policy.mode: "database"`. See [Upstream policy](../concepts/upstream-policy.md#headscale)
+  `policy.mode: "database"`. The daemon uses the API `/api/headscale/v0` on Headscale 0.30
+  and later, and the API `/api/v1` on Headscale 0.29. Both use the same Headscale API key. See [Upstream policy](../concepts/upstream-policy.md#headscale)
   and [Credentials](credentials.md#a-headscale-credential).

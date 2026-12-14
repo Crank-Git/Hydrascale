@@ -6,12 +6,13 @@
 version: 2
 
 tailnets:
-  # Example 1: Basic tailnet with an inline auth key.
+  # Example 1: A basic tailnet.
   # The id must match: [a-zA-Z0-9][a-zA-Z0-9._-]{0,62}
-  # Instead of an inline auth_key you can export the environment variable
-  # HYDRASCALE_AUTHKEY_<ID> (uppercased id), e.g. HYDRASCALE_AUTHKEY_PERSONAL
+  # The configuration file holds no auth key. Write the key as auth_key in the entry of
+  # the tailnet in /etc/hydrascale/secrets.yaml (mode 0600), or export the environment
+  # variable HYDRASCALE_AUTHKEY_<ID> (uppercased id), e.g. HYDRASCALE_AUTHKEY_PERSONAL.
+  # At start, the daemon moves an auth_key of this file into the secrets file.
   - id: personal
-    auth_key: tskey-auth-xxxxxxxxxxxxxxxx-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
     # An alias is a second name for this tailnet. Every command that takes an id takes the
     # alias, for example `hydrascale exec home -- ping 4.2.2.2`. An alias holds letters,
     # digits, hyphens and underscores, it is unique, and it is the id of no tailnet.
