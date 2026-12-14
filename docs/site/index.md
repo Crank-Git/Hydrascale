@@ -39,6 +39,8 @@ Version 1.0 adds three things to the control loop:
   shows the namespaces, the local rules, the upstream policy, and the event list.
 - **Local rules.** The daemon enforces a declared rule set on the host with iptables. The
   daemon denies a path that no rule allows. See [Local rules](concepts/local-rules.md).
+  From version 1.9.0, the key `firewall_backend: nftables` writes the rules with `nft`.
+  See [The firewall backend](reference/configuration.md#the-firewall-backend).
 - **Upstream policy.** The daemon reads, validates, and writes the policy that the
   control server of a tailnet holds. See [Upstream policy](concepts/upstream-policy.md).
 

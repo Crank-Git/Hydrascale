@@ -1,4 +1,115 @@
-# Upgrade to version 1.0
+# Upgrade
+
+This page holds one section for each release that needs a step at the upgrade. Read the
+section of the target version, and the section of each version between.
+
+## Upgrade to version 1.9.0
+
+This section is for an operator who runs version 1.8.2 or an earlier version 1 release. A
+configuration file of version 1.8.2 loads without an edit.
+
+### The tailscaled version
+
+Version 1.9.0 needs `tailscaled` 1.104.4 or later. Read the version before the upgrade:
+
+```bash
+tailscaled --version
+```
+
+If `tailscaled` is older, `hydrascale init` stops. `hydrascale serve` records the event
+`tailscaled.version_unsafe` and still starts. Upgrade Tailscale first. See
+[Requirements](../get-started/requirements.md).
+
+### The auth keys move to the secrets file
+
+Version 1.9.0 reads an auth key from the secrets file, and not from the configuration
+file. The secrets file is `/etc/hydrascale/secrets.yaml` by default, at mode `0600`. The
+key `secrets_file` names another path.
+
+**Warning — `hydrascale serve` writes the configuration file again when the file holds an
+auth key.** The new file holds no comment of the old file. Copy the file to a path of your
+own before the first start.
+
+At the start, `hydrascale serve` does these steps for each tailnet that holds
+`tailnets[].auth_key`:
+
+1. It writes the key into the entry of the tailnet in the secrets file. If the secrets
+   file already holds a key for the tailnet, that key stays.
+2. It writes the configuration file again without the key.
+3. It records the event `config.auth_key_moved` with the tailnet identifier. The event
+   never holds the key.
+
+If a step fails, the daemon keeps the configuration file unchanged. It records the event
+`config.auth_key_move_failed`, writes the error to the standard error stream, and starts.
+The daemon then reads each key from the configuration file as the last source. The next
+start tries the move again. `hydrascale apply` does not move a key. See
+[Credentials](../guides/credentials.md#the-auth-key).
+
+### The unit file
+
+Version 1.9.0 changes the systemd unit file. The new unit file holds these lines:
+
+- `RestartPreventExitStatus=78`. A refusal of the daemon exits with status 78, and
+  systemd then does not restart the daemon. See
+  [The daemon stops with exit status 78](troubleshooting.md#the-daemon-stops-with-exit-status-78).
+- `StateDirectory=hydrascale` and `StateDirectoryMode=0750`. systemd creates
+  `/var/lib/hydrascale` before the start.
+
+**Warning — `hydrascale install` writes over `/etc/systemd/system/hydrascale.service`.**
+Move a local change of the unit file into a drop-in file before you run the command.
+
+Write the new unit file after you install the binary:
+
+```bash
+sudo hydrascale install
+sudo systemctl daemon-reload
+```
+
+`hydrascale install` keeps a configuration file that exists.
+
+### The firewall backend
+
+The key `firewall_backend` is optional. An absent key means `iptables`, which is the
+backend of version 1.8.2. The upgrade therefore changes no firewall rule.
+
+Before you set `firewall_backend: nftables`, do these steps:
+
+1. Confirm `nft` 0.9.4 or later with `nft --version`.
+2. Confirm Linux 5.15 or later with `uname -r`.
+3. Read the base chains on the hook `forward` with `sudo nft list ruleset | grep 'hook forward'`.
+4. If a chain of another table holds `policy drop`, remove that drop policy. For Docker,
+   read [A table of another program drops tailnet traffic](troubleshooting.md#a-table-of-another-program-drops-tailnet-traffic).
+5. If a tailnet has host access, and the host runs its own `tailscaled`, run
+   `sudo tailscale set --netfilter-mode=nodivert` on the host.
+
+Step 4 and step 5 prevent the two start refusals. If you do not do them, the daemon exits
+with status 78 and writes no rule.
+
+Then set the key and restart the daemon. A reload does not change the backend.
+
+```bash
+sudo systemctl restart hydrascale
+sudo journalctl -u hydrascale | grep access.backend_switched
+```
+
+The event `access.backend_switched` names the number of `iptables` rules that the daemon
+removed. To go back, set `firewall_backend: iptables` and restart the daemon again. See
+[The firewall backend](../reference/configuration.md#the-firewall-backend).
+
+### The upgrade procedure
+
+1. Read the release note.
+2. Confirm `tailscaled` 1.104.4 or later with `tailscaled --version`.
+3. Copy `/etc/hydrascale/config.yaml` to a path of your own.
+4. Stop the service with `sudo systemctl stop hydrascale`.
+5. Install the version 1.9.0 binary with `sudo install hydrascale /usr/local/bin/`.
+6. Write the new unit file with `sudo hydrascale install`.
+7. Load the unit file with `sudo systemctl daemon-reload`.
+8. Start the service with `sudo systemctl start hydrascale`.
+9. Read the events with `sudo journalctl -u hydrascale | grep config.auth_key`.
+10. Read the state with `sudo hydrascale status` after about 20 seconds.
+
+## Upgrade to version 1.0
 
 This note is for an operator who runs version 0.9 or version 0.10 on a Linux host. It
 states what version 1.0 removes, what the daemon writes at the first start, and the order

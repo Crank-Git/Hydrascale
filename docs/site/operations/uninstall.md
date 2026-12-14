@@ -12,8 +12,8 @@ The command does these steps in this order:
    admin console of the tailnet. `--keep-nodes` skips this step.
 2. It stops and disables the systemd service. The shutdown of the daemon stops each
    `tailscaled` and removes the local rule chains.
-3. It deletes the namespaces, the veth pairs, the iptables and ip6tables rules, the host
-   routes, and the DNS entries.
+3. It deletes the namespaces, the veth pairs, the iptables and ip6tables rules, the table
+   `inet hydrascale`, the host routes, and the DNS entries.
 4. It removes `/var/lib/hydrascale`, `/var/log/hydrascale`, and the unit file
    `/etc/systemd/system/hydrascale.service`.
 

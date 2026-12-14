@@ -22,6 +22,9 @@ host_access: false
 # The subnet of the veth pairs (default: 10.200.0.0/16).
 # infra_subnet: "10.200.0.0/16"
 
+# The firewall backend: iptables or nftables (default: iptables).
+# firewall_backend: iptables
+
 # The routing table that holds every host route of the daemon (default: the main table).
 # route_table: 53
 
@@ -81,10 +84,11 @@ reconciler:
 | `host_access` | `false` | Host access to the peers of every tailnet. The key `tailnets[].host_access` overrides it for one tailnet. |
 | `control_url` | empty | The control server URL for every tailnet that declares none. An empty value selects the Tailscale coordination server. The URL needs the scheme `https`, unless the host is a loopback address. |
 | `infra_subnet` | `10.200.0.0/16` | The subnet of the veth pairs between the host and the namespaces. The value is an IPv4 CIDR of `/16` or larger. Change it when `10.200.0.0/16` collides with a route on the network. |
+| `firewall_backend` | `iptables` | The firewall backend that writes the rules of the daemon: `iptables` or `nftables`. See [The firewall backend](#the-firewall-backend). |
 | `route_table` | absent | The routing table that holds every route that the daemon writes on the host. See [The route table](#the-route-table). |
 | `ipv6` | `false` | Lets the daemon set `net.ipv6.conf.all.forwarding` on a kernel older than Linux 6.17. A newer kernel holds `force_forwarding`, and it gets the IPv6 path of each namespace without this key. |
 | `socket_group` | empty | The Unix group that reaches the control socket. An empty value keeps the socket root only. See [Remote access](../operations/remote-access.md). |
-| `secrets_file` | `/etc/hydrascale/secrets.yaml` | The root-only file that holds a credential per tailnet. The file needs the mode `0600` and the owner root. |
+| `secrets_file` | `/etc/hydrascale/secrets.yaml` | The root-only file that holds a credential per tailnet. The file needs the mode `0600` and the owner root. The removal of a tailnet deletes the entry of that tailnet from the file. |
 | `probe_target` | `1.1.1.1` | The address that each namespace sends one packet to, so that the status answer reports measured reachability. Declare an IP address. The daemon refuses a name. |
 | `event_log` | absent | The path of a file that receives each event as one JSON line. See [Events](events.md). |
 | `tailnets` | empty | The tailnets that the daemon manages. See [Tailnets](#tailnets). |
@@ -109,7 +113,7 @@ Each item of `tailnets` declares one tailnet.
 | `tailnets[].id` | required | The unique identifier of the tailnet. It holds letters, digits, dots, hyphens, and underscores. It starts with a letter or a digit, and it holds 63 characters or fewer. |
 | `tailnets[].alias` | empty | A second name of the tailnet. It holds letters, digits, hyphens, and underscores. An alias is unique, and it is the identifier of no tailnet. |
 | `tailnets[].exit_node` | empty | The name of the exit node of the tailnet. |
-| `tailnets[].auth_key` | empty | An auth key for an unattended setup. The environment variable `HYDRASCALE_AUTHKEY_<ID>` overrides it. See [Environment variables](environment.md). |
+| `tailnets[].auth_key` | empty | The daemon reads it as the last choice of the read order, after the environment variable and the secrets file. At start, the daemon moves each `auth_key` into the secrets file and writes the configuration file again without it. Set the auth key in the secrets file or in `HYDRASCALE_AUTHKEY_<ID>`. See [Credentials](../guides/credentials.md) and [Environment variables](environment.md). |
 | `tailnets[].host_access` | the global `host_access` | Host access for this tailnet. The value overrides the global key. |
 | `tailnets[].control_url` | the global `control_url` | The control server URL of this tailnet. The same rule for the scheme applies. |
 | `tailnets[].publish` | empty | The ports of the host that the peers of this tailnet reach through the Tailscale address of the tailnet. An entry is `tcp/<n>` or `udp/<n>`, where `<n>` is from 1 to 65535. A range is not an entry, and the list holds no duplicate. The tailnet needs host access. A local rule `from: <tailnet>, to: host` must cover each entry. A rule with an empty port list covers every entry. A port or a range of the rule covers an entry of the same protocol. The configuration load refuses the file when one of these conditions fails. See [Published ports](../guides/host-access.md#published-ports). |
@@ -176,6 +180,64 @@ address with no edit. The console has no authentication. Read
 | Key | Default | Description |
 |---|---|---|
 | `mesh.enabled` | `false` | The daemon reads this key and does not act on it. The struct holds it for a later mesh mode. |
+
+## The firewall backend
+
+The key `firewall_backend` selects the program that writes the firewall rules of the
+daemon. The key accepts two values:
+
+- `iptables` writes the rules with `iptables` and `ip6tables`. This is the default, and an
+  absent key means `iptables`.
+- `nftables` writes the rules with `nft`. The host needs no `iptables` program.
+
+The daemon rejects any other value when it loads the file. The message names the key and
+lists the two valid values. The loader stops at the first failure of the file.
+
+The daemon reads the key once, when it starts. A change of the key takes effect at the next
+restart of the daemon. A reload (`SIGHUP`) keeps the running backend and records the event
+`access.backend_reload_ignored`. The status answer of `GET /api/status` reports the value in the field
+`access.backend`, and the access view of the console shows it on the line `backend`.
+
+With `nftables`, the daemon runs a preflight check before it writes a rule. The check runs
+`nft --version`, and then `nft -c -f -` on the text of the table. The option `-c` checks the
+text against the kernel and changes nothing. The check fails when `nft` is absent, when its
+version is older than the minimum, or when the kernel refuses the text. The daemon then
+refuses to start, and the message names the cause. The daemon never falls back to
+`iptables`. See [Requirements](../get-started/requirements.md) for the minimum versions.
+
+With `nftables`, the daemon owns one table, `inet hydrascale`, on the host and in each
+namespace. It changes no other table. The filter chains have the priority `-10`, so they
+run before the filter chains of Docker and of `iptables-nft`.
+
+The daemon refuses to start in two cases. The message names the table and the chain, and
+it names two remedies. The remedies and the step after a Docker switch are in [A foreign drop](../operations/troubleshooting.md#a-table-of-another-program-drops-tailnet-traffic).
+
+- Another table holds a base chain on the hook `forward` with the policy `drop`.
+- Host access is on for a tailnet, and a base chain on the hook `input` of another table
+  jumps to the chain `ts-input` of the `tailscaled` of the host.
+
+When the key changes, the switch runs once, at the start of the daemon and before the first
+tick. A reload does not run it. The daemon reads which backend holds its own rules: the chain
+`HYDRASCALE-FWD` for `iptables`, and the table `inet hydrascale` for `nftables`. It reads no
+rule of another program.
+
+If the other backend holds rules, the daemon writes the rules of the new backend first. It
+then removes the rules of the old backend, and it records the event `access.backend_switched`
+with the number of removed rules.
+
+If the write fails, the daemon records `access.write_failed`. It deletes the rules that the
+failed write left, keeps the old rules, and stops with a message.
+
+If the removal fails, the daemon records `teardown.failed` with each failure and continues.
+The next start tries the removal again. See [Events](events.md).
+
+A decided refusal ends the daemon with exit status 78. Five causes give status 78: an `nft`
+program below the minimum version, a host with no `nft` program, a foreign drop on the hook
+forward, a hook of `ts-input`, and an invalid `firewall_backend` value. The unit file of the daemon holds `RestartPreventExitStatus=78`, so systemd does
+not restart the daemon. Fix the cause that the message names, and then run
+`systemctl restart hydrascale`. Any other failure exits with status 1, and systemd restarts
+the daemon after 5 seconds. These failures include a failed read of the ruleset, a kernel
+that refuses the preflight table, and a failed switch.
 
 ## The route table
 

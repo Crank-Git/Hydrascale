@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -105,10 +106,13 @@ func (m *mockDaemon) Stop(nsName, tailnetID string) error {
 	return nil
 }
 
-func (m *mockDaemon) CheckHealth(nsName, tailnetID string) (bool, error) {
+func (m *mockDaemon) CheckHealth(nsName, tailnetID string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.healthy[tailnetID], nil
+	if !m.healthy[tailnetID] {
+		return "", errors.New("tailscaled does not answer")
+	}
+	return "Running", nil
 }
 
 func (m *mockDaemon) GetSocketPath(tailnetID string) string {
@@ -150,6 +154,8 @@ func writeTestConfig(t *testing.T, tailnets ...string) string {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.yaml")
 	cfg := config.DefaultConfig()
+	// A route that stores an auth key must never write to /etc/hydrascale in a test.
+	cfg.SecretsFile = filepath.Join(dir, "secrets.yaml")
 	for _, id := range tailnets {
 		cfg.Tailnets = append(cfg.Tailnets, config.Tailnet{ID: id})
 	}
@@ -539,6 +545,7 @@ func TestConfigEndpoint_HostAccess(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.yaml")
 	cfg := config.DefaultConfig()
+	cfg.SecretsFile = filepath.Join(filepath.Dir(cfgPath), "secrets.yaml")
 	enabled := true
 	cfg.Tailnets = append(cfg.Tailnets,
 		config.Tailnet{ID: "alpha", HostAccess: &enabled, AuthKey: "tskey-secret"},
@@ -881,5 +888,56 @@ func TestDetailEndpoint_StatesNoHostNameForAServiceThatHoldsNoDNSLabel(t *testin
 	}
 	if detail.Services[0].HostName != "" {
 		t.Errorf("HostName: got %q, want no host name", detail.Services[0].HostName)
+	}
+}
+
+// startTestServerAt starts a server on the given socket path and stops it at cleanup.
+func startTestServerAt(t *testing.T, socketPath string) {
+	t.Helper()
+	srv := NewServer(socketPath, newTestReconciler(writeTestConfig(t, "alpha")))
+	if err := srv.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(ctx); err != nil {
+			t.Errorf("Shutdown: %v", err)
+		}
+	})
+}
+
+func TestStartCreatesTheMissingSocketDirectoryWithMode0750(t *testing.T) {
+	socketPath := filepath.Join(filepath.Dir(tempSocketPath(t, "x")), "state", "api.sock")
+	startTestServerAt(t, socketPath)
+
+	info, err := os.Stat(filepath.Dir(socketPath))
+	if err != nil {
+		t.Fatalf("Stat socket directory: %v", err)
+	}
+	if got := info.Mode().Perm(); got != 0o750 {
+		t.Errorf("socket directory mode = %o, want 750", got)
+	}
+	conn, err := net.Dial("unix", socketPath)
+	if err != nil {
+		t.Fatalf("Dial: %v", err)
+	}
+	conn.Close()
+}
+
+func TestStartLeavesTheModeOfAnExistingSocketDirectoryUnchanged(t *testing.T) {
+	socketPath := tempSocketPath(t, "api.sock")
+	dir := filepath.Dir(socketPath)
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatalf("Chmod: %v", err)
+	}
+	startTestServerAt(t, socketPath)
+
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("Stat: %v", err)
+	}
+	if got := info.Mode().Perm(); got != 0o755 {
+		t.Errorf("socket directory mode = %o, want 755", got)
 	}
 }

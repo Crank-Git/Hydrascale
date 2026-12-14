@@ -282,6 +282,18 @@ export function headerModel(mode, count, applying = false) {
 }
 
 /**
+ * backendLine returns the line that names the firewall backend: the label and the value.
+ *
+ * status is the answer of GET /api/status. The line copies access.backend and derives
+ * nothing. It returns null when the daemon reports no backend, so that the view states no
+ * value that the daemon did not state. FR-nft-66 and FR-nft-67.
+ */
+export function backendLine(status) {
+  const value = status && status.access && status.access.backend;
+  return value ? { label: "backend", value } : null;
+}
+
+/**
  * stagedListModel returns one row per staged edit. FR-editor-25.
  *
  * difference is the difference that the model returns. The list holds the added rules, the
@@ -865,8 +877,8 @@ const headerActions = {
   apply: runApply,
 };
 
-/** drawHeader draws the mode, the staged count, and the three controls. */
-function drawHeader(base) {
+/** drawHeader draws the mode, the staged count, the three controls, and the backend line. */
+function drawHeader(base, status) {
   const header = headerModel(base.mode, state.count(), applying);
   const row = el("div", "ac-head");
 
@@ -880,6 +892,18 @@ function drawHeader(base) {
     acts.append(control(model, headerActions[model.id]));
   }
   row.append(acts);
+
+  // The line carries no control, because the operator changes the backend in the file and
+  // restarts the daemon. FR-nft-67.
+  const backend = backendLine(status);
+  if (backend) {
+    const line = el("div", "ac-backend");
+    line.append(el("span", "label", backend.label));
+    line.append(el("span", "mono", backend.value));
+    const wrap = el("div");
+    wrap.append(row, line);
+    return wrap;
+  }
   return row;
 }
 
@@ -1479,7 +1503,7 @@ function draw(section, snapshot) {
 
   let restore = [];
   const elements = {
-    header: drawHeader(base),
+    header: drawHeader(base, snapshot.status),
     warning: warning ? drawActivePathWarning(warning) : null,
     offer: offer ? drawRebaseOffer(offer) : null,
     dropped: dropped ? drawDropped(dropped) : null,

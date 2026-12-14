@@ -29,6 +29,8 @@ type ipv6Plan struct {
 	reason   string
 	host     namespaces.IPv6Host
 	compiled access.Compiled
+	// topo holds the IPv6 facts of the plan. The nftables compiler reads it.
+	topo access.TopologyIPv6
 }
 
 // planIPv6 reads the host and returns the IPv6 decision and the compiled IPv6 chains.
@@ -38,7 +40,8 @@ func (r *Reconciler) planIPv6(in accessInput) (ipv6Plan, error) {
 	r.mu.Lock()
 	host6, writer6, forced := r.ipv6, r.access6, r.forcedUpstreams
 	r.mu.Unlock()
-	if host6 == nil || writer6 == nil {
+	// The nftables backend holds no IPv6 writer, because one table holds both families.
+	if host6 == nil || (writer6 == nil && r.FirewallBackend() != config.BackendNftables) {
 		return ipv6Plan{}, nil
 	}
 
@@ -73,6 +76,7 @@ func (r *Reconciler) planIPv6(in accessInput) (ipv6Plan, error) {
 	if err != nil {
 		return ipv6Plan{}, err
 	}
+	plan.topo = topo
 	plan.compiled, err = access.CompileIPv6(in.set, topo, tail)
 	if err != nil {
 		return ipv6Plan{}, fmt.Errorf("compile the IPv6 local rule set: %w", err)
@@ -96,7 +100,8 @@ func (r *Reconciler) applyIPv6(in accessInput, desired map[string]config.Tailnet
 	r.mu.Lock()
 	host6, writer6 := r.ipv6, r.access6
 	r.mu.Unlock()
-	if host6 == nil || writer6 == nil {
+	nft := r.FirewallBackend() == config.BackendNftables
+	if host6 == nil || (writer6 == nil && !nft) {
 		return
 	}
 
@@ -117,14 +122,17 @@ func (r *Reconciler) applyIPv6(in accessInput, desired map[string]config.Tailnet
 
 	ctx, cancel := context.WithTimeout(context.Background(), accessTimeout)
 	defer cancel()
-	res, err := writer6.Apply(ctx, plan.compiled)
-	if err != nil {
-		r.emit("access.write_failed", "", "IPv6: "+err.Error())
-		return
-	}
-	if res.Wrote {
-		r.emit("access.written", "", fmt.Sprintf("IPv6: mode %s, %d guard rules, %d forward rules, %d out rules",
-			in.set.EffectiveMode(), len(plan.compiled.Guard), len(plan.compiled.Forward), len(plan.compiled.Out)))
+	// The nftables backend wrote the IPv6 rules with the IPv4 rules in applyAccess.
+	if !nft {
+		res, err := writer6.Apply(ctx, plan.compiled)
+		if err != nil {
+			r.emit("access.write_failed", "", "IPv6: "+err.Error())
+			return
+		}
+		if res.Wrote {
+			r.emit("access.written", "", fmt.Sprintf("IPv6: mode %s, %d guard rules, %d forward rules, %d out rules",
+				in.set.EffectiveMode(), len(plan.compiled.Guard), len(plan.compiled.Forward), len(plan.compiled.Out)))
+		}
 	}
 
 	if !r.enableIPv6Forwarding(plan) {

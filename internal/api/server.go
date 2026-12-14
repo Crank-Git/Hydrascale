@@ -25,6 +25,7 @@ import (
 	"hydrascale/internal/hostaccess"
 	"hydrascale/internal/namespaces"
 	"hydrascale/internal/reconciler"
+	"hydrascale/internal/secrets"
 	"hydrascale/internal/session"
 )
 
@@ -119,6 +120,9 @@ func NewServer(socketPath string, r *reconciler.Reconciler) *Server {
 // Start listens on the Unix socket and begins serving HTTP.
 // If a stale socket file exists and connection is refused, it is removed first.
 func (s *Server) Start() error {
+	if err := ensureSocketDirectory(filepath.Dir(s.socketPath)); err != nil {
+		return err
+	}
 	if _, err := os.Stat(s.socketPath); err == nil {
 		// Socket file exists — check if it's stale.
 		conn, err := net.Dial("unix", s.socketPath)
@@ -167,6 +171,25 @@ func (s *Server) Start() error {
 	}()
 
 	log.Printf("api: listening on %s", s.socketPath)
+	return nil
+}
+
+// ensureSocketDirectory creates the directory of the control socket with mode 0750 when it
+// is missing. An existing directory keeps its mode, because the operator may have widened
+// it on purpose. The explicit chmod makes the mode independent of the process umask.
+func ensureSocketDirectory(dir string) error {
+	if _, err := os.Stat(dir); err == nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("failed to read the socket directory %s: %w", dir, err)
+	}
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return fmt.Errorf("failed to create the socket directory %s: %w", dir, err)
+	}
+	if err := os.Chmod(dir, 0o750); err != nil {
+		return fmt.Errorf("failed to set the mode of the socket directory %s: %w", dir, err)
+	}
+	log.Printf("api: created the socket directory %s", dir)
 	return nil
 }
 
@@ -228,8 +251,12 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	// absent rather than reporting a mode that the daemon does not apply.
 	if cfg, err := config.LoadConfig(s.reconciler.ConfigPath()); err == nil {
 		status := AccessStatus{
-			Mode:         cfg.AccessMode(),
-			JumpPosition: s.reconciler.AccessJumpPosition(access.ParentForward),
+			Mode:    cfg.AccessMode(),
+			Backend: s.reconciler.FirewallBackend(),
+		}
+		if status.Backend != config.BackendNftables {
+			position := s.reconciler.AccessJumpPosition(access.ParentForward)
+			status.JumpPosition = &position
 		}
 		if cfg.Access != nil {
 			status.Rules = len(cfg.Access.Rules)
@@ -374,8 +401,8 @@ func nameInUse(cfg *config.Config, name string) bool {
 
 // handleTailnetAdd serves POST /api/tailnet/add.
 // The route validates the whole body before it writes the configuration file.
-// The route writes the auth key into /etc/hydrascale/config.yaml, which the secrets file
-// of Epic 3 replaces. See SA-36 in docs/site/security/audit.md.
+// The route writes the auth key into the secrets file at mode 0600, and never into the
+// configuration file. See SA-36 in docs/site/security/audit.md.
 func (s *Server) handleTailnetAdd(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -409,18 +436,66 @@ func (s *Server) handleTailnetAdd(w http.ResponseWriter, r *http.Request) {
 
 	cfg.Tailnets = append(cfg.Tailnets, config.Tailnet{
 		ID:         req.ID,
-		AuthKey:    req.AuthKey,
 		ExitNode:   req.ExitNode,
 		ControlURL: req.ControlURL,
 		HostAccess: req.HostAccess,
 	})
 
+	// The key goes to the secrets file first. If that write fails, the configuration file
+	// stays unchanged. If the configuration write then fails, the route removes the key.
+	var previousKey string
+	if req.AuthKey != "" {
+		var err error
+		if previousKey, err = storeAuthKey(cfg.SecretsFile, req.ID, req.AuthKey); err != nil {
+			s.writeReconcileResponse(w, fmt.Errorf("failed to store the auth key: %w", err))
+			return
+		}
+	}
+
 	if err := config.SaveConfig(cfgPath, cfg); err != nil {
-		s.writeReconcileResponse(w, fmt.Errorf("failed to save config: %w", err))
+		err = fmt.Errorf("failed to save config: %w", err)
+		if req.AuthKey != "" {
+			if rbErr := restoreAuthKey(cfg.SecretsFile, req.ID, previousKey); rbErr != nil {
+				err = errors.Join(err, fmt.Errorf("failed to remove the auth key again: %w", rbErr))
+			}
+		}
+		s.writeReconcileResponse(w, err)
 		return
 	}
 
 	s.writeReconcileResponse(w, s.reconciler.Reconcile())
+}
+
+// storeAuthKey writes key as the auth key of tailnet id into the secrets file at path.
+// It returns the auth key that the file held before, so that the caller can restore it.
+// The error holds a path and a reason, never the key.
+func storeAuthKey(path, id, key string) (previous string, err error) {
+	store, err := secrets.Load(path)
+	if err != nil {
+		return "", err
+	}
+	entry := store.Tailnets[id]
+	previous = entry.AuthKey
+	entry.AuthKey = key
+	store.Tailnets[id] = entry
+	return previous, secrets.Save(path, store)
+}
+
+// restoreAuthKey puts previous back as the auth key of tailnet id. An entry that then
+// holds no value is removed, so a failed add leaves no key in the secrets file.
+func restoreAuthKey(path, id, previous string) error {
+	store, err := secrets.Load(path)
+	if err != nil {
+		return err
+	}
+	entry := store.Tailnets[id]
+	entry.AuthKey = previous
+	if entry == (secrets.Tailnet{}) {
+		delete(store.Tailnets, id)
+	} else {
+		store.Tailnets[id] = entry
+	}
+	return secrets.Save(path, store)
 }
 
 func (s *Server) handleTailnetRemove(w http.ResponseWriter, r *http.Request) {
@@ -461,7 +536,30 @@ func (s *Server) handleTailnetRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.writeReconcileResponse(w, s.reconciler.Reconcile())
+	// The delete of the secrets entry follows the save of the configuration. A failure
+	// never stops the removal of the namespace, and the response reports it.
+	secretsErr := s.removeSecretsEntry(cfg.SecretsFile, req.ID)
+
+	err = s.reconciler.Reconcile()
+	if err == nil && secretsErr != nil {
+		err = secretsErr
+	}
+	s.writeReconcileResponse(w, err)
+}
+
+// removeSecretsEntry deletes the secrets entry of tailnet id and records one event: the
+// removal, or the failure. The event holds the tailnet identifier and no credential.
+func (s *Server) removeSecretsEntry(path, id string) error {
+	removed, err := secrets.RemoveTailnet(path, id)
+	if err != nil {
+		err = fmt.Errorf("failed to remove the secrets entry of tailnet %s: %w", id, err)
+		s.reconciler.RecordEvent(EventSecretsEntryRemoveFailed, id, err.Error())
+		return err
+	}
+	if removed {
+		s.reconciler.RecordEvent(EventSecretsEntryRemoved, id, "the secrets entry of the tailnet is removed")
+	}
+	return nil
 }
 
 func (s *Server) handleTailnetConnect(w http.ResponseWriter, r *http.Request) {
@@ -804,7 +902,7 @@ func (s *Server) handleTailnetRemovalPlan(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	plan, err := namespaces.PlanRemoval(id, s.reconciler.InfraSubnet(), daemon.DefaultStateDir)
+	plan, err := namespaces.PlanRemoval(id, s.reconciler.InfraSubnet(), daemon.DefaultStateDir, s.reconciler.FirewallBackend())
 	if err != nil {
 		writeRefusal(w, err.Error())
 		return

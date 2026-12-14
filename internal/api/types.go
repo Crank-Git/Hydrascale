@@ -38,11 +38,14 @@ type StatusResponse struct {
 // applies the local rule set in, the count of rules, and the position of the jump rule.
 // JumpPosition is the position of the jump rule into HYDRASCALE-FWD in the FORWARD chain,
 // as the last tick measured it. It counts from 1. It is 0 before the first tick, and for a
-// FORWARD chain that held no jump rule on the last tick.
+// FORWARD chain that held no jump rule on the last tick. It is null with the backend
+// nftables, because the table of the daemon holds no jump rule.
 type AccessStatus struct {
 	Mode         string `json:"mode"`
 	Rules        int    `json:"rules"`
-	JumpPosition int    `json:"jump_position"`
+	JumpPosition *int   `json:"jump_position"`
+	// Backend is the firewall backend that the daemon read at start: iptables or nftables.
+	Backend string `json:"backend"`
 }
 
 // AccessNode is one endpoint of the local rule model. Kind holds tailnet, host, or
@@ -98,7 +101,7 @@ type PolicyListResponse struct {
 // PolicyResponse is the JSON response for GET /api/policy/{id} and for
 // PUT /api/policy/{id}. Document holds the policy as text, because the document is
 // huJSON and the daemon parses it never. ETag carries a value for a Tailscale tailnet
-// alone.
+// and for a Headscale tailnet on 0.30 or later.
 type PolicyResponse struct {
 	ID             string `json:"id"`
 	Kind           string `json:"kind"`
@@ -109,7 +112,7 @@ type PolicyResponse struct {
 
 // PolicyWriteRequest is the request body of PUT /api/policy/{id}.
 // ETag carries the value of the read, which the daemon sends as If-Match to a Tailscale
-// control server. See FR-policy-17.
+// control server or to a Headscale control server on 0.30 or later. See FR-policy-17.
 type PolicyWriteRequest struct {
 	Document string `json:"document"`
 	ETag     string `json:"etag,omitempty"`

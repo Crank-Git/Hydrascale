@@ -1,14 +1,14 @@
 {
-  "pluginVersion": "0.17.0",
+  "pluginVersion": "0.21.0",
   "concurrency": 2,
-  "batchSize": 4,
+  "batchSize": 6,
   "runLength": {
-    "mode": "batches",
-    "count": 1,
-    "note": "Session of 2026-10-09: Epic 16 (#462) only."
+    "mode": "issues",
+    "value": 19,
+    "note": "Session of 2026-12-13: #490 to #495, plus #504, #505, #508, #509 (batch #498), then Epic 18 batch on epic/490-nftables: #515 to #521, #522, #523. The operator said: 'yes, start the nftables build'."
   },
   "prGranularity": "batch",
-  "prAuthority": "batch-review",
+  "prAuthority": "autonomous",
   "planReview": false,
   "reviewWipLimit": 2,
   "branchModel": "dev-and-live",
@@ -25,7 +25,10 @@
     "format": "go vet ./... passes and gofmt -l . prints nothing before a pull request opens.",
     "race": "go test -race ./... is the local gate on every issue.",
     "ste": "Every comment, pull request body, and code comment follows .claude/rules/ste.md.",
-    "spec": "docs/specs/spec.md gets a dated Changelog line for every scope decision."
+    "spec": "docs/specs/spec.md gets a dated Changelog line for every scope decision.",
+    "e2e": "A change to namespaces, iptables, routing, or DNS passes a check on the test host (mars) before its pull request is ready. Only one agent uses the test host at a time.",
+    "commitStyle": "Imperative subject, 72 characters or fewer, as CLAUDE.md states.",
+    "docs": "A change of operator-visible behaviour updates the documentation site."
   },
   "localChecks": [
     "go build ./...",
@@ -51,5 +54,7 @@
     "repo": "Hydrascale",
     "interface": "cli"
   },
-  "prAuthorityNote": "Sub-merges into the integration branch are the PM's. The batch PR into dev merges only after the operator says go in the session, after the test host verification."
+  "prAuthorityNote": "Session of 2026-12-13: the operator chose autonomous. The PM merges batch PRs into dev. Promotion to main stays with the operator.",
+  "version": 1,
+  "notes": "Operator, 2026-12-13: \"I would rather have bigger release batches than not.\" Add related findings to the open batch instead of a new batch.\n2026-12-13: the operator said promotion to main waits 'until this batch is done, merged into dev and a full test with mars is done.' The Epic 18 batch gate includes a full test host matrix on mars."
 }

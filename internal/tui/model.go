@@ -16,7 +16,7 @@ import (
 // colWidths defines fixed column widths for the tailnet table.
 // Columns: ID, NAMESPACE, DAEMON, STATE, ERROR
 // The DAEMON and the STATE column each hold a dot, a space, and the longest state word.
-var colWidths = []int{14, 18, 10, 11, 30}
+var colWidths = []int{14, 18, 19, 11, 30}
 
 // ---- message types ----
 
@@ -644,9 +644,12 @@ func (m model) View() string {
 			errStr := ""
 
 			if actual, ok := m.status.Actual[id]; ok && actual != nil {
-				if actual.DaemonHealthy {
+				if actual.DaemonHealthy && (actual.Health == "" || actual.Health == "healthy") {
 					daemonStr = stateCell(healthyStyle, "healthy")
 					stateStr = stateCell(healthyStyle, "running")
+				} else if actual.DaemonHealthy {
+					daemonStr = stateCell(warnStyle, actual.Health)
+					stateStr = stateCell(warnStyle, "degraded")
 				} else if actual.NsExists {
 					daemonStr = stateCell(errorStyle, "down")
 					stateStr = stateCell(warnStyle, "degraded")

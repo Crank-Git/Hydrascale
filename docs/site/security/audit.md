@@ -1327,6 +1327,9 @@ belongs with it. Record this finding for the console work.
 - **Epic 3**: Partly. Epic 3 sets an explicit mode on the temporary file in `SaveConfig`
   and it makes the three directory modes agree. The removal of `auth_key` from the
   configuration file is a separate decision and this audit does not make it.
+- **Resolution (2026-12-13, issue #509)**: The operator decided "Move keys to secrets".
+  The daemon now moves each `auth_key` of the configuration file into the secrets file at
+  start, and `POST /api/tailnet/add` writes the key into the secrets file.
 
 #### SA-24 — `backupFile` writes a copy of the configuration file and nothing removes it
 
@@ -1707,6 +1710,11 @@ a support archive, or a version control repository. The auth key travels with it
 **Epic 3.** Partly. `FR-fix-14` through `FR-fix-17` describe the secrets file and its
 mode. No requirement removes the auth key from the write path of this route. Issue #71
 must state which store the route writes to.
+
+**Resolution (2026-12-13, issue #509).** The operator decided "Move keys to secrets". The
+route now writes the auth key into the secrets file at mode `0600`, and it writes no key
+into the configuration file. At start, the daemon moves each `auth_key` of an older
+configuration file into the secrets file.
 
 #### SA-37 — `POST /api/tailnet/connect` reports success for an unknown tailnet
 

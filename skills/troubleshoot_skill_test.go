@@ -92,10 +92,10 @@ func TestTheTroubleshootSkillIsEmbedded(t *testing.T) {
 
 // FR-refresh-23 and FR-refresh-24: each diagnosis holds a read-only check, a printed
 // repair command, and a link to the site.
-func TestTheTroubleshootSkillHoldsSixDiagnoses(t *testing.T) {
+func TestTheTroubleshootSkillHoldsEightDiagnoses(t *testing.T) {
 	sections := diagnoses(troubleshootSkill(t))
-	if len(sections) != 6 {
-		t.Fatalf("the skill holds %d diagnosis sections, want 6", len(sections))
+	if len(sections) != 8 {
+		t.Fatalf("the skill holds %d diagnosis sections, want 8", len(sections))
 	}
 	for heading, section := range sections {
 		check, ok := subsection(section, "Check")
@@ -156,6 +156,26 @@ func TestTheTroubleshootSkillNamesEachEvent(t *testing.T) {
 		"`dns.unprotected`",
 		"`dns.split_domain_conflict`",
 		"`access.jump_displaced`",
+		"`access.foreign_drop`",
+		"`access.tailscaled_mode`",
+	)
+}
+
+// FR-nft-62: the foreign drop diagnosis reads the ruleset, and the diagnosis of the mode
+// of tailscaled does not take a table name as proof.
+func TestTheTroubleshootSkillDiagnosesTheNftablesEvents(t *testing.T) {
+	skill := troubleshootSkill(t)
+	requireTroubleshootText(t, diagnosisSection(t, skill, "foreign drop"),
+		"`access.foreign_drop`",
+		"sudo nft list ruleset",
+		"sudo iptables -P FORWARD ACCEPT",
+		"sudo tailscale set --netfilter-mode=nodivert",
+		"`firewall_backend: iptables`",
+	)
+	requireTroubleshootText(t, diagnosisSection(t, skill, "mode of tailscaled"),
+		"`access.tailscaled_mode`",
+		"A table name does not tell the modes apart.",
+		"`xt`",
 	)
 }
 

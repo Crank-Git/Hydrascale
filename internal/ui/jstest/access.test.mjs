@@ -21,6 +21,7 @@ import {
   activePathWarning,
   applyFailureStatement,
   applyStagedRules,
+  backendLine,
   createAccessState,
   deleteRule,
   droppedStatement,
@@ -181,6 +182,22 @@ test("the header states the mode as a coloured dot and a lowercase word", () => 
   // FR-editor-31 and FR-console-41.
   assert.deepEqual(headerModel(MODE_ENFORCE, 0).mode, { word: "enforce", tone: "ok" });
   assert.deepEqual(headerModel(MODE_OBSERVE, 0).mode, { word: "observe", tone: "warn" });
+});
+
+test("the access view shows the backend line for each backend", () => {
+  // FR-nft-66 and FR-nft-67: the line reads access.backend of GET /api/status.
+  for (const backend of ["iptables", "nftables"]) {
+    assert.deepEqual(backendLine({ access: { mode: "enforce", rules: 0, backend } }), {
+      label: "backend",
+      value: backend,
+    });
+  }
+});
+
+test("the backend line derives no value when the daemon reports none", () => {
+  assert.equal(backendLine({ access: { mode: "enforce", rules: 0 } }), null);
+  assert.equal(backendLine({}), null);
+  assert.equal(backendLine(null), null);
 });
 
 test("the header states the staged count", () => {

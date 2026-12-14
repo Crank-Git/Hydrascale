@@ -159,6 +159,8 @@ equivalent the implementer chooses), not a route.
 - [ ] A document that fails to parse returns an error naming the line and the column.
 - [ ] Reading a section absent from the document returns an empty list, not an error.
 - [ ] Serializing a model that received no edit returns the exact input bytes.
+- [ ] The console writes each grant `ip` entry with one port or one port range, for
+      example `"tcp:80", "tcp:443"`. Headscale 0.30 rejects `"tcp:80,443"`.
 
 ## Out of scope
 

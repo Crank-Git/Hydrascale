@@ -97,6 +97,9 @@ type Compiled struct {
 	Guard   [][]string
 	Forward [][]string
 	Out     [][]string
+	// Nft holds the rules of the nftables backend. The iptables Writer ignores it, and the
+	// NftWriter reads it alone. It is nil for the iptables backend.
+	Nft *NftCompiled
 }
 
 // privateRanges holds the address ranges that the internet destination excludes.

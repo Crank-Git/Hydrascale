@@ -25,6 +25,16 @@ const (
 // EventPolicyPushed is the event kind of a policy write. See FR-policy-20.
 const EventPolicyPushed = "policy.pushed"
 
+// The two event kinds of the delete of a secrets entry at the removal of a tailnet. See
+// issue #523.
+const (
+	// EventSecretsEntryRemoved states that the daemon deleted the secrets entry of a
+	// removed tailnet.
+	EventSecretsEntryRemoved = "secrets.entry_removed"
+	// EventSecretsEntryRemoveFailed states that the daemon could not delete that entry.
+	EventSecretsEntryRemoveFailed = "secrets.entry_remove_failed"
+)
+
 // The three credential states that one row of GET /api/policy carries. See issue #276.
 const (
 	// CredentialAbsent states that the tailnet holds no credential.
@@ -71,7 +81,7 @@ func (s *Server) handlePolicyList(w http.ResponseWriter, r *http.Request) {
 
 // handlePolicyRead serves GET /api/policy/{id}.
 // The response holds the policy document as text, the control server kind, the write
-// availability, and the ETag value of a Tailscale read. See FR-policy-9 to FR-policy-12.
+// availability, and the ETag value of a Tailscale read or of a Headscale 0.30 read. See FR-policy-9 to FR-policy-12.
 // handlePolicyRead returns HTTP 409 and a message that names the credential when the
 // tailnet holds none, which FR-policy-13 requires.
 func (s *Server) handlePolicyRead(w http.ResponseWriter, r *http.Request) {
@@ -87,7 +97,8 @@ func (s *Server) handlePolicyRead(w http.ResponseWriter, r *http.Request) {
 			writePolicyError(w, "the policy read", err)
 			return
 		}
-		writeJSON(w, PolicyResponse{ID: target.id, Kind: target.kind, Document: document, WriteAvailable: true})
+		// The ETag value is empty for Headscale 0.29, which serves /api/v1 alone.
+		writeJSON(w, PolicyResponse{ID: target.id, Kind: target.kind, Document: document.Text, ETag: document.ETag, WriteAvailable: true})
 		return
 	}
 
@@ -152,13 +163,6 @@ func (s *Server) handlePolicyWrite(w http.ResponseWriter, r *http.Request) {
 		writeRefusal(w, "document is required")
 		return
 	}
-	// The Headscale control server holds no ETag value, therefore an etag in the body is
-	// a value that the daemon cannot honour. The route rejects it and corrects it never.
-	if target.kind == KindHeadscale && req.ETag != "" {
-		writeRefusal(w, "etag is a Tailscale value, and the tailnet "+target.id+" uses a Headscale control server")
-		return
-	}
-
 	result, err := s.validate(r.Context(), target, req.Document)
 	s.recordCredentialResult(target.id, err)
 	if err != nil {
@@ -172,12 +176,15 @@ func (s *Server) handlePolicyWrite(w http.ResponseWriter, r *http.Request) {
 
 	response := PolicyResponse{ID: target.id, Kind: target.kind, Document: req.Document, WriteAvailable: true}
 	if target.kind == KindHeadscale {
-		err := s.headscaleClient(target).Write(r.Context(), req.Document)
+		// Headscale 0.30 and later hold an ETag value, as Tailscale does. A Headscale 0.29
+		// control server holds none, and the client then refuses the value and sends no write.
+		written, err := s.headscaleClient(target).Write(r.Context(), req.Document, req.ETag)
 		s.recordCredentialResult(target.id, err)
 		if err != nil {
 			writePolicyError(w, "the policy write", err)
 			return
 		}
+		response.ETag = written.ETag
 	} else {
 		written, err := s.tailscaleClient(target).WritePolicy(r.Context(), req.Document, req.ETag)
 		s.recordCredentialResult(target.id, err)
@@ -218,12 +225,13 @@ func (s *Server) handlePolicyCredentials(w http.ResponseWriter, r *http.Request)
 		http.Error(w, fmt.Sprintf("failed to read the secrets file: %v", err), http.StatusInternalServerError)
 		return
 	}
-	cred := secrets.Tailnet{
-		TailscaleOAuthClientID:     req.TailscaleOAuthClientID,
-		TailscaleOAuthClientSecret: req.TailscaleOAuthClientSecret,
-		HeadscaleAPIKey:            req.HeadscaleAPIKey,
-		HeadscaleAddress:           req.HeadscaleAddress,
-	}
+	// The route owns the four policy fields alone. The entry also holds the auth key of the
+	// tailnet, and a save of the policy credentials must keep it.
+	cred := store.Tailnets[target.id]
+	cred.TailscaleOAuthClientID = req.TailscaleOAuthClientID
+	cred.TailscaleOAuthClientSecret = req.TailscaleOAuthClientSecret
+	cred.HeadscaleAPIKey = req.HeadscaleAPIKey
+	cred.HeadscaleAddress = req.HeadscaleAddress
 	store.Tailnets[target.id] = cred
 	if err := secrets.Save(target.secretsFile, store); err != nil {
 		http.Error(w, fmt.Sprintf("failed to write the secrets file: %v", err), http.StatusInternalServerError)
@@ -846,14 +854,17 @@ func (req PolicyCredentialsRequest) validate(kind, id string) error {
 
 // writePolicyError refuses the request with the status that the failure of the control
 // server maps to.
-// operation names the call. A conflict and the file policy mode both return HTTP 409,
-// because each is a state of the control server that the operator resolves. Every other
-// failure of the control server returns HTTP 502, which
+// operation names the call. A conflict, a missing credential, and the file policy mode
+// each return HTTP 409, because each is a state that the operator resolves. An ETag value
+// for a Headscale control server before 0.30 returns HTTP 400, because that server holds no
+// ETag value. Every other failure of the control server returns HTTP 502, which
 // features/08-upstream-policy.md states for an invalid OAuth client.
 func writePolicyError(w http.ResponseWriter, operation string, err error) {
 	switch {
 	case errors.Is(err, policy.ErrPolicyConflict):
 		writeError(w, http.StatusConflict, "the policy changed since the read: read the policy again and apply the change to the new document")
+	case errors.Is(err, policy.ErrHeadscaleETagUnsupported):
+		writeError(w, http.StatusBadRequest, "etag is not valid for this control server: "+err.Error())
 	case errors.Is(err, policy.ErrNoCredential), errors.Is(err, policy.ErrHeadscaleFileMode):
 		writeError(w, http.StatusConflict, err.Error())
 	default:

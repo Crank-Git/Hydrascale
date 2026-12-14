@@ -16,13 +16,16 @@ import (
 // DefaultPath is the default location of the secrets file.
 const DefaultPath = "/etc/hydrascale/secrets.yaml"
 
-// Tailnet holds the upstream policy credentials of one tailnet.
+// Tailnet holds the credentials of one tailnet: the auth key and the upstream policy credentials.
 // Every field carries the tag json:"-", so no route can encode a credential value.
 type Tailnet struct {
 	TailscaleOAuthClientID     string `yaml:"tailscale_oauth_client_id,omitempty" json:"-"`
 	TailscaleOAuthClientSecret string `yaml:"tailscale_oauth_client_secret,omitempty" json:"-"`
 	HeadscaleAPIKey            string `yaml:"headscale_api_key,omitempty" json:"-"`
 	HeadscaleAddress           string `yaml:"headscale_address,omitempty" json:"-"`
+	// AuthKey is the key that joins a new node to the tailnet. The environment variable
+	// HYDRASCALE_AUTHKEY_<ID> overrides it.
+	AuthKey string `yaml:"auth_key,omitempty" json:"-"`
 }
 
 // Store is the content of the secrets file, keyed by tailnet identifier.
@@ -103,6 +106,22 @@ func Save(path string, store *Store) error {
 		return fmt.Errorf("failed to rename the secrets file: %w", err)
 	}
 	return nil
+}
+
+// RemoveTailnet deletes the whole entry of tailnet id from the file that path names, and
+// it reports whether an entry was there. The other entries and the mode 0600 stay.
+// An absent file and an absent entry are not errors, and neither writes the file.
+// The error never holds a credential value.
+func RemoveTailnet(path, id string) (bool, error) {
+	store, err := Load(path)
+	if err != nil {
+		return false, err
+	}
+	if _, ok := store.Tailnets[id]; !ok {
+		return false, nil
+	}
+	delete(store.Tailnets, id)
+	return true, Save(path, store)
 }
 
 // writeTemp writes data to f, applies the mode and the owner, and closes f.

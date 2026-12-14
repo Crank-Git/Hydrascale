@@ -5,8 +5,12 @@ This page states how the daemon connects each namespace to the host and to the i
 ## IP forwarding
 
 The host needs `net.ipv4.ip_forward=1`, so that the traffic of a namespace reaches the
-internet and the control server. The daemon does not set this value on the host. Enable
-it for this boot:
+internet and the control server. On each tick, the daemon reads the value on the host. If
+the host holds another value, the daemon sets the value to `1` and records the event
+`access.host_forwarding`. Docker with its nftables backend does not set the value.
+
+The daemon writes no file in `/etc/sysctl.d`. To enable the value for this boot without
+the daemon:
 
 ```bash
 sudo sysctl -w net.ipv4.ip_forward=1

@@ -209,6 +209,18 @@ func TestConfigDNS_rejects_a_bind_address_that_is_not_loopback(t *testing.T) {
 	}
 }
 
+func TestConfigDNS_rejects_a_bind_address_with_text_in_the_port(t *testing.T) {
+	cfgPath, post := startValidationServer(t)
+	before := readFile(t, cfgPath)
+
+	status, body := post("/api/config/dns", `{"mode":"unified","bind_address":"127.0.0.1:53\nflush ruleset"}`)
+	assertJSONError(t, status, body)
+
+	if after := readFile(t, cfgPath); after != before {
+		t.Errorf("the configuration file changed on a failed validation:\nbefore %s\nafter %s", before, after)
+	}
+}
+
 func TestMutatingRoutes_reject_a_body_that_does_not_parse_as_json(t *testing.T) {
 	_, post := startValidationServer(t, "alpha")
 
