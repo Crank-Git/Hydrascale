@@ -1,6 +1,7 @@
 # Local rules
 
-A local rule is one reachability rule that the daemon enforces on the host with iptables.
+A local rule is one reachability rule that the daemon enforces on the host with the
+firewall backend: `iptables` by default, or `nftables`.
 The rule set is the complete set of local rules for one host. The local rules are the half
 of reachability that this host enforces. The [upstream policy](upstream-policy.md) is the
 half that each control server enforces.
@@ -11,6 +12,9 @@ The daemon owns the chains `HYDRASCALE-FWD` and `HYDRASCALE-OUT`. It also owns o
 rule into `FORWARD` and one jump rule into `INPUT`, in each address family. Outside those
 chains it writes only the NAT rules of each namespace. See
 [Networking](networking.md). The daemon moves no rule of the operator.
+
+With the backend `nftables`, the daemon owns the table `inet hydrascale` instead, and it
+writes no jump rule. See [The firewall backend](../reference/configuration.md#the-firewall-backend).
 
 ## The rule set
 

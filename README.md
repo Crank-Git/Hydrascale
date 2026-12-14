@@ -36,9 +36,9 @@ The hard part was names. MagicDNS lives inside each namespace, so the host can't
 ## Requirements
 
 - **Linux, as root.** `hydrascale init` refuses to run as anyone else.
-- **Tailscale**, with `tailscaled` and `tailscale` in `$PATH`.
-- **iproute2** (`ip`), and **iptables** plus **ip6tables**. Most distributions ship both in the `iptables` package.
-- **IP forwarding:** `sudo sysctl -w net.ipv4.ip_forward=1`.
+- **Tailscale 1.104.4 or later**, with `tailscaled` and `tailscale` in `$PATH`. `hydrascale init` won't run against anything older.
+- **iproute2** (`ip`), and **iptables** plus **ip6tables**. Most distributions ship both in the `iptables` package. If you'd rather skip iptables, set `firewall_backend: nftables` and the daemon writes its rules with `nft` 0.9.4 or later instead (on Linux 5.15 or later).
+- **IP forwarding** (`net.ipv4.ip_forward=1`). The daemon turns it on if it's off.
 - **Go 1.26 or later**, only if you build from source.
 
 Kernel options and the IPv6 requirements are on the

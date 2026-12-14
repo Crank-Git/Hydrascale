@@ -151,8 +151,10 @@ sudo ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
 
 ## `failed to listen on /var/lib/hydrascale/api.sock: no such file or directory`
 
-The state directory does not exist. `hydrascale init` and `hydrascale install` create it. To
-create it by hand:
+The state directory does not exist. From version 1.9.0, `hydrascale serve` creates the
+directory of the control socket with mode `0750` when it is missing. An earlier version
+does not create it. `hydrascale init` and `hydrascale install` create it in each version.
+To create it by hand:
 
 ```bash
 sudo mkdir -p /var/lib/hydrascale/state
@@ -293,9 +295,10 @@ sudo systemctl restart hydrascale
 ```
 
 A failed switch deletes the rules that the new backend wrote, and the old rules stay in
-place. The daemon exits with status 1 for it. A unit file that an earlier version installed lacks the setting. Add the line
+place. The daemon exits with status 1 for it. A unit file that an earlier version installed lacks the setting. Run
+`sudo hydrascale install` again to write the current unit file, or add the line
 `RestartPreventExitStatus=78` to the section `[Service]` of
-`/etc/systemd/system/hydrascale.service`, and run `systemctl daemon-reload`.
+`/etc/systemd/system/hydrascale.service`. Then run `systemctl daemon-reload`.
 
 ## The event `access.tailscaled_mode`
 
