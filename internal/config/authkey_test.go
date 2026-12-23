@@ -84,9 +84,9 @@ version: 2
 secrets_file: %s
 tailnets:
   - id: alpha
-    auth_key: tskey-auth-ALPHA-0001
+    auth_key: tskey-auth-ALPHA0001
   - id: beta
-    auth_key: tskey-auth-BETA-0002
+    auth_key: tskey-auth-BETA0002
 `
 
 func writeMigrationConfig(t *testing.T, secretsPath string) string {
@@ -129,7 +129,7 @@ func TestMigrateAuthKeysMovesEveryKeyToTheSecretsFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if store.Tailnets["alpha"].AuthKey != "tskey-auth-ALPHA-0001" || store.Tailnets["beta"].AuthKey != "tskey-auth-BETA-0002" {
+	if store.Tailnets["alpha"].AuthKey != "tskey-auth-ALPHA0001" || store.Tailnets["beta"].AuthKey != "tskey-auth-BETA0002" {
 		t.Errorf("the secrets file lacks a migrated key")
 	}
 }
@@ -167,7 +167,7 @@ func TestMigrateAuthKeysKeepsTheConfigurationUnchangedWhenTheSecretsWriteFails(t
 	}
 	// The loader still reads the key, so the daemon keeps working.
 	cfg, err := LoadConfig(cfgPath)
-	if err != nil || cfg.Tailnets[0].AuthKey != "tskey-auth-ALPHA-0001" {
+	if err != nil || cfg.Tailnets[0].AuthKey != "tskey-auth-ALPHA0001" {
 		t.Errorf("the configuration no longer loads with its key: %v", err)
 	}
 }
@@ -185,7 +185,7 @@ func TestMigrateAuthKeysKeepsAKeyThatTheSecretsFileAlreadyHolds(t *testing.T) {
 	if store.Tailnets["alpha"].AuthKey != "tskey-auth-EXISTING" {
 		t.Errorf("the migration replaced a key of the secrets file")
 	}
-	if store.Tailnets["beta"].AuthKey != "tskey-auth-BETA-0002" {
+	if store.Tailnets["beta"].AuthKey != "tskey-auth-BETA0002" {
 		t.Errorf("the migration dropped the key of beta")
 	}
 }

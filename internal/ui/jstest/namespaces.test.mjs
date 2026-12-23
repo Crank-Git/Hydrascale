@@ -480,7 +480,7 @@ test("the add flow rejects the identifier My Net before it sends a request", asy
   const flow = createAddFlow({ request: async (route, method, body) => { sent.push({ route, method, body }); return {}; } });
 
   flow.setField("id", "My Net");
-  flow.setField("authKey", "tskey-auth-kNotARealKey-000000000000");
+  flow.setField("authKey", "tskey-auth-kNotARealKey000000");
   const result = await flow.submit();
 
   assert.equal(result.ok, false);
@@ -493,7 +493,7 @@ test("the add flow sends the five fields to the add route", async () => {
   const flow = createAddFlow({ request: async (route, method, body) => { sent.push({ route, method, body }); return {}; } });
 
   flow.setField("id", "alpha");
-  flow.setField("authKey", "tskey-auth-kNotARealKey-000000000000");
+  flow.setField("authKey", "tskey-auth-kNotARealKey000000");
   flow.setField("controlURL", "hs.example.net");
   flow.setField("exitNode", "100.83.2.11");
   flow.setField("hostAccess", true);
@@ -505,7 +505,7 @@ test("the add flow sends the five fields to the add route", async () => {
   assert.equal(sent[0].method, "POST");
   assert.deepEqual(sent[0].body, {
     id: "alpha",
-    auth_key: "tskey-auth-kNotARealKey-000000000000",
+    auth_key: "tskey-auth-kNotARealKey000000",
     control_url: "hs.example.net",
     exit_node: "100.83.2.11",
     host_access: true,
@@ -513,7 +513,7 @@ test("the add flow sends the five fields to the add route", async () => {
 });
 
 test("the add flow never holds an auth key after the operator submits it", async () => {
-  const authKey = "tskey-auth-kNotARealKey-000000000000";
+  const authKey = "tskey-auth-kNotARealKey000000";
   const flow = createAddFlow({ request: async () => ({}) });
 
   flow.setField("id", "alpha");
@@ -531,7 +531,7 @@ test("the add flow never holds an auth key after the operator submits it", async
 });
 
 test("the add flow keeps the auth key after a refused request, and it never states the key", async () => {
-  const authKey = "tskey-auth-kNotARealKey-000000000000";
+  const authKey = "tskey-auth-kNotARealKey000000";
   const flow = createAddFlow({
     request: async () => {
       throw new Error("tailnet alpha already exists");

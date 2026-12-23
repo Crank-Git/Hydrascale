@@ -135,7 +135,7 @@ func TestTheDetailRouteStatesTheBackendStateAndTheLoginURL(t *testing.T) {
 func TestNoTailnetAddResponseBodyHoldsAnAuthKey(t *testing.T) {
 	// FR-console-33. The add flow sends the auth key once, and no route returns it. SA-1
 	// was an auth key in the body of GET /api/status.
-	const authKey = "tskey-auth-kNotARealKey-000000000000"
+	const authKey = "tskey-auth-kNotARealKey000000"
 
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.yaml")
@@ -210,7 +210,7 @@ func TestNoTailnetAddResponseBodyHoldsAnAuthKey(t *testing.T) {
 }
 
 func TestTailnetAddKeepsTheConfigurationUnchangedWhenTheSecretsWriteFails(t *testing.T) {
-	const authKey = "tskey-auth-kNotARealKey-111111111111"
+	const authKey = "tskey-auth-kNotARealKey111111"
 
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.yaml")
@@ -255,7 +255,7 @@ func TestTailnetAddKeepsTheConfigurationUnchangedWhenTheSecretsWriteFails(t *tes
 }
 
 func TestTailnetAddRemovesTheStoredKeyWhenTheConfigurationSaveFails(t *testing.T) {
-	const authKey = "tskey-auth-kNotARealKey-222222222222"
+	const authKey = "tskey-auth-kNotARealKey222222"
 	if os.Geteuid() == 0 {
 		t.Skip("root writes into a read-only directory")
 	}
@@ -344,8 +344,8 @@ func removalFixture(t *testing.T, alphaKey, betaKey string) (cfgPath, secretsPat
 }
 
 func TestTailnetRemoveDeletesOnlyTheSecretsEntryOfTheRemovedTailnet(t *testing.T) {
-	const alphaKey = "tskey-auth-kAlphaNotReal-111111"
-	const betaKey = "tskey-auth-kBetaNotReal-222222"
+	const alphaKey = "tskey-auth-kAlphaNotReal111111"
+	const betaKey = "tskey-auth-kBetaNotReal222222"
 	cfgPath, secretsPath := removalFixture(t, alphaKey, betaKey)
 	rec := newTestReconciler(cfgPath)
 	_, client, cleanup := startTestServer(t, rec)

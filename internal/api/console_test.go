@@ -436,7 +436,7 @@ func TestTheConsoleListenerServesTheEmbeddedIndexPage(t *testing.T) {
 }
 
 func TestNoConsoleResponseBodyHoldsAnAuthKey(t *testing.T) {
-	const authKey = "tskey-auth-kNotARealKey-000000000000"
+	const authKey = "tskey-auth-kNotARealKey000000"
 
 	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
 	cfg := config.DefaultConfig()
@@ -543,7 +543,7 @@ func TestTheStatusRouteReportsTheConsoleAddressThatTheListenerHolds(t *testing.T
 func TestNoRouteOfTheSettingsViewHoldsAnAuthKey(t *testing.T) {
 	// The settings view reads GET /api/status and GET /api/dns. An auth key, an OAuth
 	// client secret, and a Headscale API key never reach a control API response. See SA-1.
-	const authKey = "tskey-auth-kNotARealKey-000000000000"
+	const authKey = "tskey-auth-kNotARealKey000000"
 
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.yaml")

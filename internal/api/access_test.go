@@ -478,7 +478,7 @@ func TestTheStatusResponseReportsANullJumpPositionOnTheNftablesBackend(t *testin
 }
 
 func TestNoAccessResponseBodyHoldsAnAuthKey(t *testing.T) {
-	const authKey = "tskey-auth-kNotARealKey-000000000000"
+	const authKey = "tskey-auth-kNotARealKey000000"
 
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.yaml")
