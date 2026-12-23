@@ -237,7 +237,7 @@ func TestTailscaleSecretProblemNamesADeviceAuthenticationKey(t *testing.T) {
 	// Issue #276. An operator wrote such a key on 2026-08-13. The control server answered
 	// the token request with HTTP 401 and the message "API token invalid", which names
 	// neither the mistake nor the value.
-	got := TailscaleSecretProblem("tskey-auth-kXXXXXXCNTRL-abcdefghijklmnop")
+	got := TailscaleSecretProblem("tskey-auth-kXXXXXXCNTRLabcdef")
 
 	if got == "" {
 		t.Fatal("TailscaleSecretProblem accepted a device authentication key")
@@ -251,7 +251,7 @@ func TestTailscaleSecretProblemNamesADeviceAuthenticationKey(t *testing.T) {
 }
 
 func TestTailscaleSecretProblemAcceptsAnOAuthClientSecret(t *testing.T) {
-	if got := TailscaleSecretProblem("tskey-client-kXXXXXXCNTRL-abcdefghijklmnop"); got != "" {
+	if got := TailscaleSecretProblem("tskey-client-kXXXXXXCNTRLabcdef"); got != "" {
 		t.Errorf("TailscaleSecretProblem returned %q for an OAuth client secret", got)
 	}
 }
@@ -266,10 +266,10 @@ func TestTailscaleSecretProblemStatesNothingForAnEmptySecret(t *testing.T) {
 func TestTailscaleSecretProblemNamesNoPartOfTheValue(t *testing.T) {
 	// FR-policy-4. The message reaches the control API, therefore it carries no part of
 	// the credential.
-	const secret = "tskey-auth-kSECRETVALUE-shouldneverappear"
+	const secret = "tskey-auth-kSECRETVALUEabcdef"
 	got := TailscaleSecretProblem(secret)
 
-	if strings.Contains(got, "kSECRETVALUE") || strings.Contains(got, "shouldneverappear") {
+	if strings.Contains(got, "kSECRETVALUE") || strings.Contains(got, "abcdef") {
 		t.Errorf("the message %q holds part of the credential", got)
 	}
 }

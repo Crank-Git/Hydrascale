@@ -17,8 +17,8 @@ func writeKeyedConfig(t *testing.T, secretsPath string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	body := "version: 2\nsecrets_file: " + secretsPath + "\ntailnets:\n" +
-		"  - id: alpha\n    auth_key: tskey-auth-ALPHA-0001\n" +
-		"  - id: beta\n    auth_key: tskey-auth-BETA-0002\n"
+		"  - id: alpha\n    auth_key: tskey-auth-ALPHA0001\n" +
+		"  - id: beta\n    auth_key: tskey-auth-BETA0002\n"
 	if err := os.WriteFile(path, []byte(body), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestMigrationReportsTheErrorAndKeepsTheConfigurationWhenTheSecretsWriteFail
 }
 
 func TestRemoveSecretsEntryDeletesTheEntryAndRecordsOneEventWithNoSecret(t *testing.T) {
-	const key = "tskey-auth-kNotReal-444444"
+	const key = "tskey-auth-kNotReal444444"
 	path := filepath.Join(t.TempDir(), "secrets.yaml")
 	store := &secrets.Store{Tailnets: map[string]secrets.Tailnet{
 		"alpha": {AuthKey: key}, "beta": {AuthKey: "other"},

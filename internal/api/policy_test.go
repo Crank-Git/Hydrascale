@@ -91,9 +91,9 @@ type wireSectionsEdit struct {
 // these values are the only credential in the test suite.
 const (
 	testClientID     = "k-test-client-id"
-	testClientSecret = "tskey-client-secret-value"
+	testClientSecret = "tskey-client-secretvalue"
 	testAPIKey       = "hskey-api-key-value"
-	testAccessToken  = "tskey-access-token-value"
+	testAccessToken  = "tskey-access-tokenvalue"
 )
 
 // fakeTailscale answers the four Tailscale routes that the daemon calls.
@@ -1564,7 +1564,7 @@ func TestThePolicyRowStatesARejectedCredentialForADeviceAuthenticationKey(t *tes
 	// and the control server answered the token request with HTTP 401.
 	cred := secrets.Tailnet{
 		TailscaleOAuthClientID:     "khjuWjCNTRL",
-		TailscaleOAuthClientSecret: "tskey-auth-khjuWjCNTRL-abcdefghijklmnop",
+		TailscaleOAuthClientSecret: "tskey-auth-khjuWjCNTRLabcdef",
 	}
 
 	row := policyRow("jbones", KindTailscale, cred, "")
@@ -1586,7 +1586,7 @@ func TestThePolicyRowStatesARejectedCredentialForADeviceAuthenticationKey(t *tes
 func TestThePolicyRowStatesAUsableCredentialForAnOAuthClientSecret(t *testing.T) {
 	cred := secrets.Tailnet{
 		TailscaleOAuthClientID:     "khjuWjCNTRL",
-		TailscaleOAuthClientSecret: "tskey-client-khjuWjCNTRL-abcdefghijklmnop",
+		TailscaleOAuthClientSecret: "tskey-client-khjuWjCNTRLabcdef",
 	}
 
 	row := policyRow("jbones", KindTailscale, cred, "")
@@ -1615,7 +1615,7 @@ func TestThePolicyRowStatesARejectionThatTheControlServerReported(t *testing.T) 
 	// states that the credential works for no request.
 	cred := secrets.Tailnet{
 		TailscaleOAuthClientID:     "khjuWjCNTRL",
-		TailscaleOAuthClientSecret: "tskey-client-khjuWjCNTRL-abcdefghijklmnop",
+		TailscaleOAuthClientSecret: "tskey-client-khjuWjCNTRLabcdef",
 	}
 
 	row := policyRow("jbones", KindTailscale, cred, "API token invalid")

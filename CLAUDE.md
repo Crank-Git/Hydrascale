@@ -151,6 +151,10 @@ An auth key, an OAuth client secret, and a Headscale API key never reach the log
 reach a control API response, and never enter the configuration file. They live in
 `/etc/hydrascale/secrets.yaml` at mode `0600`, or in an environment variable.
 
+A placeholder key in a test holds one part after the type, for example
+`tskey-auth-kNotARealKey000000`. GitHub secret scanning reports a placeholder with two
+parts, for example `tskey-auth-<part>-<part>`, as a real key.
+
 ### The console
 
 The console is dark only, because the brand is dark only. Use the accent colour for one
