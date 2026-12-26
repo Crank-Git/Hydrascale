@@ -705,7 +705,8 @@ func AuthorizeDaemon(tailnetID, nsName, authKey, controlURL string) error {
 }
 
 // AuthorizeDaemon waits for the tailscaled socket to become available,
-// then runs tailscale up with the provided auth key.
+// then runs tailscale up with the provided auth key. It runs no tailscale up for a
+// tailscaled that holds a login already.
 func (m *RealManager) AuthorizeDaemon(tailnetID, nsName, authKey, controlURL string) error {
 	socketPath := m.socketPath(tailnetID)
 
@@ -726,9 +727,25 @@ func (m *RealManager) AuthorizeDaemon(tailnetID, nsName, authKey, controlURL str
 		}
 	}
 
+	// A tailscaled that holds a login restores it from the state file, and it then needs no
+	// `tailscale up`. That command fails when the operator set a preference that the command
+	// does not name, for example --accept-routes. `tailscale set` changes one preference.
+	loggedIn := m.restoresLogin(tailnetID, nsName, tick.C)
+
 	// Run tailscale up with auth key
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+
+	if loggedIn {
+		output, err := m.runner().Run(ctx, "ip", "netns", "exec", nsName,
+			"tailscale", "--socket="+socketPath, "set", "--accept-dns=true")
+		if err != nil {
+			return fmt.Errorf("tailscale set --accept-dns=true failed for %s: %v (%s)",
+				tailnetID, err, strings.TrimSpace(string(output)))
+		}
+		log.Printf("Tailnet %s in namespace %s holds a login already", tailnetID, nsName)
+		return nil
+	}
 
 	// tailscale up takes the key from --auth-key, not TS_AUTHKEY. Stage it in a
 	// 0600 temp file under the (root-only) state dir and pass --auth-key=file:<path>
@@ -759,6 +776,21 @@ func (m *RealManager) AuthorizeDaemon(tailnetID, nsName, authKey, controlURL str
 
 	log.Printf("Authorized tailnet %s in namespace %s", tailnetID, nsName)
 	return nil
+}
+
+// restoresLogin reports whether the tailscaled of a tailnet reaches the state Running with
+// the login of its state file. A tailscaled that just started reports NoState or Starting,
+// so restoresLogin reads the state again on each tick, for 20 ticks at most. Each other
+// state needs a login or an operator, and the result is then false.
+func (m *RealManager) restoresLogin(tailnetID, nsName string, tick <-chan time.Time) bool {
+	for range 20 {
+		state, err := m.CheckHealth(nsName, tailnetID)
+		if err == nil && state != "NoState" && state != "Starting" {
+			return state == "Running"
+		}
+		<-tick
+	}
+	return false
 }
 
 // RefreshDNSConfigIfReady forces tailscaled to re-initialize its DNS configuration
