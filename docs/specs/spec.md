@@ -6,7 +6,7 @@ status: approved
 spec_version: 2
 created: 2026-08-04
 approved: 2026-10-09
-html_generated: 2026-12-13
+html_generated: 2026-12-26
 branch_model: dev-and-live
 features:
   - id: foundation
@@ -100,6 +100,7 @@ the operator what is allowed.
 | reconcile | verb | To compare the live host against the configuration and to act on the difference. | sync, refresh, update |
 | security audit | noun | The written review of the code that Epic 2 produces. | pentest, review, assessment |
 | finding | noun | One defect that the security audit records. | issue, bug, vulnerability |
+| vulnerability | noun | A defect that gives a person access or control that the documentation does not state. A published advisory can name one in a dependency. | hole, exploit, weakness |
 | brand asset | noun | One design token file, icon, or logo that the console uses. | branding, design file, resource |
 | overlay mount | noun | The OverlayFS mount that the daemon places on `/etc` inside a namespace. | shield, DNS shield, overlay hack |
 | test host | noun | The machine at `phobos` that verifies a change against a real kernel. | staging, dev box, lab machine |
@@ -1050,6 +1051,7 @@ advance to `status: built`. |
 | 2026-12-13 | 1 | **Decision: the operator answered the nine open questions of Epic 18 with "Accept all".** The answers are: the key is `firewall_backend`; the filter chains have the priority `-10`; the minimum versions `nft` 0.9.8 and Linux 5.10 are provisional, and sub-issue A measures the real floor on the test host; a change of the key takes effect at a restart only; a failed preflight check of the `nftables` backend stops the daemon, with no fallback to `iptables`; the event `access.tailscaled_mode` only records and does not stop a namespace; the three new events are `access.foreign_drop`, `access.tailscaled_mode`, and `access.backend_switched`; the daemon reports a foreign table only for the policy `drop`; the console shows the backend as one line in the access view. `features/19-nftables-backend.md` states each answer as a decision. The feature file also states five points that the check against the code found: the port match of a local rule, the IPv6 match of the upstream guard, the replacement of `ReapStaleRules` and `RemoveLegacyForwardRules`, the `return` rule for a packet that touches no namespace device, and the IPv4-only DNS accept. |
 | 2026-12-13 | 1 | **Gate: the test host matrix of Epic 18 passes on `mars`.** Cells 1, 2, and 4 pass checks 1 to 5. Check 6 of cell 2 fails while the stale `-P FORWARD DROP` stays, and passes after `iptables -P FORWARD ACCEPT`. Cell 3 refuses to start with the foreign drop message of FR-nft-71. The restart on `iptables`, the switch to `nftables`, the events, and the console line `backend` pass. `features/19-nftables-backend.md` records the results and moves to status built. |
 | 2026-12-13 | 1 | **The documentation for release 1.9.0.** The upgrade page gains the section Upgrade to version 1.9.0: the `tailscaled` minimum 1.104.4, the move of each auth key to the secrets file, the new unit file from `hydrascale install`, and the steps before `firewall_backend: nftables`. The networking page and the requirements page state that the daemon sets `net.ipv4.ip_forward` on each tick (issue #494). The troubleshooting page states that `hydrascale serve` creates the control socket directory (issue #508). The local rules page, the uninstall page, the Headscale page, the home page, the README, and `contrib/example-config.yaml` state the new behaviour. |
+| 2026-12-26 | 1 | **Decision: the repository gains a security policy, Dependabot, and CodeQL.** The operator chose GitHub private vulnerability reporting as the only channel, and `SECURITY.md` states it. The continuous integration workflow now also runs each week, so `govulncheck` reads new advisories while no commit arrives (extends FR-fix-18). `.github/workflows/codeql.yml` analyzes the Go code, the console JavaScript, and the workflows. `.github/dependabot.yml` opens grouped version updates into `dev`. A Dependabot security update always targets `main`, so the operator changes its base to `dev`. The operator chose to put these files into `main` at the next release. New term: vulnerability. |
 
 ## Issue map
 

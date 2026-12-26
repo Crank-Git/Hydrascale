@@ -5,6 +5,13 @@ on:
     branches: [dev, main]
   pull_request:
     branches: [dev, main]
+  # A new advisory can name code that did not change, so the vulnerability check also
+  # runs each week. GitHub runs a schedule on the default branch only, which is main.
+  schedule:
+    - cron: '17 14 * * 1'
+
+permissions:
+  contents: read
 
 jobs:
   test:

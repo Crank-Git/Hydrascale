@@ -1,0 +1,40 @@
+# Dependabot opens one grouped pull request into dev for each ecosystem, once each week.
+# GitHub reads this file from the default branch, main, so a change takes effect at the
+# next promotion.
+#
+# A security update always targets main, and target-branch does not change that. Set the
+# base of that pull request to dev before you merge it: gh pr edit <number> --base dev
+#
+# Interface: https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+    groups:
+      go-modules:
+        update-types: [minor, patch]
+
+  # Each workflow names a major version, so only a new major version opens a pull request.
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  - package-ecosystem: pip
+    directory: /docs/site
+    target-branch: dev
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /e2e
+    target-branch: dev
+    schedule:
+      interval: weekly
