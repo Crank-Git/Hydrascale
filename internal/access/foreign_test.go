@@ -114,11 +114,25 @@ func TestTheRemediesNameBothWaysToRemoveTheDrop(t *testing.T) {
 	}
 }
 
+// cgnatRule is the rule that the host tailscaled v1.106.6 writes into ts-input for a
+// source address of 100.64.0.0/10 on another interface, read on a host on 2026-12-26.
+// verdict is drop, or return when the control server sets the node attribute
+// disable-linux-cgnat-drop-rule.
+func cgnatRule(verdict string) string {
+	return `{"rule":{"family":"ip","table":"filter","chain":"ts-input","expr":[{"match":{"op":"==","left":{"payload":{"protocol":"ip","field":"saddr"}},"right":{"prefix":{"addr":"100.64.0.0","len":10}}}},{"match":{"op":"!=","left":{"meta":{"key":"iifname"}},"right":"tailscale0"}},{"counter":{"packets":0,"bytes":0}},{"` + verdict + `":null}]}}`
+}
+
 func tsInputRuleset(t *testing.T, jumpFrom string) nftables.Ruleset {
+	t.Helper()
+	return tsInputRulesetWith(t, jumpFrom, "drop")
+}
+
+func tsInputRulesetWith(t *testing.T, jumpFrom, verdict string) nftables.Ruleset {
 	t.Helper()
 	raw := `{"nftables":[{"chain":{"family":"ip","table":"filter","name":"INPUT","type":"filter","hook":"input","prio":0,"policy":"accept"}},` +
 		`{"chain":{"family":"ip","table":"filter","name":"ts-input"}},` +
-		`{"chain":{"family":"ip","table":"filter","name":"FORWARD","type":"filter","hook":"forward","prio":0,"policy":"accept"}}`
+		`{"chain":{"family":"ip","table":"filter","name":"FORWARD","type":"filter","hook":"forward","prio":0,"policy":"accept"}},` +
+		cgnatRule(verdict)
 	if jumpFrom != "" {
 		raw += `,{"rule":{"family":"ip","table":"filter","chain":"` + jumpFrom + `","expr":[{"goto":{"target":"ts-input"}}]}}`
 	}
@@ -145,6 +159,20 @@ func TestFindTailscaleInputHooksIgnoresAJumpFromAChainOnAnotherHook(t *testing.T
 func TestFindTailscaleInputHooksFindsNothingInTheModeNodivert(t *testing.T) {
 	if got := FindTailscaleInputHooks(tsInputRuleset(t, "")); len(got) != 0 {
 		t.Errorf("hooks = %v, want none", got)
+	}
+}
+
+func TestFindTailscaleInputHooksFindsNothingWhenTsInputDropsNothing(t *testing.T) {
+	if got := FindTailscaleInputHooks(tsInputRulesetWith(t, "INPUT", "return")); len(got) != 0 {
+		t.Errorf("hooks = %v, want none for a chain that returns the traffic", got)
+	}
+}
+
+func TestTheTailscaleHookRemediesNameTheNodeAttribute(t *testing.T) {
+	for _, want := range []string{"--netfilter-mode=nodivert", "disable-linux-cgnat-drop-rule", "firewall_backend: iptables"} {
+		if !strings.Contains(TailscaleHookRemedies, want) {
+			t.Errorf("the remedies do not name %q", want)
+		}
 	}
 }
 

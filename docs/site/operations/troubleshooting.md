@@ -258,6 +258,9 @@ sudo nft list chain ip filter INPUT
 If the output holds a rule that jumps to `ts-input`, choose one remedy:
 
 - Run `tailscale set --netfilter-mode=nodivert` on the host `tailscaled`.
+- Give the host the node attribute `disable-linux-cgnat-drop-rule` in the policy of the
+  tailnet that the host `tailscaled` joins. Tailscale 1.98 and later reads the attribute.
+  The chain `ts-input` then holds no drop rule, and the daemon starts.
 - Set `firewall_backend: iptables` in the configuration file of Hydrascale, and restart
   the daemon.
 

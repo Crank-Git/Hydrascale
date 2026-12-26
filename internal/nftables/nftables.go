@@ -177,6 +177,19 @@ func (r Rule) JumpTargets() []string {
 	return targets
 }
 
+// Drops reports whether the rule holds the verdict drop.
+func (r Rule) Drops() bool {
+	for _, e := range r.Expr {
+		var one map[string]json.RawMessage
+		if json.Unmarshal(e, &one) == nil {
+			if _, ok := one["drop"]; ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Ruleset is the decoded form of the JSON that `nft -j` prints.
 type Ruleset struct {
 	Tables []Table

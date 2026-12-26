@@ -25,7 +25,7 @@ func foreignDropEvents(r *Reconciler) []Event {
 func nftReconciler(t *testing.T, backend string, rec *execx.Recorder) *Reconciler {
 	t.Helper()
 	cfgPath := writeAccessConfig(t, "", "alpha")
-	r := New(cfgPath, newMockNS(), newMockDaemon(), newMockRouting(), 1e9, nil, "10.200.0.0/16",
+	r := New(cfgPath, newMockNS(), newMockDaemon(), 1e9, nil, "10.200.0.0/16",
 		WithFirewallBackend(backend))
 	rec.Script(execx.Result{Output: []byte("1.106.5\n")}, "tailscaled", "--version")
 	r.SetRunner(rec)
@@ -131,6 +131,7 @@ func TestTheReconcilerRecordsTheHookOfTsInputWithTheRemedies(t *testing.T) {
 	r.configPath = writeAccessConfig(t, "host_access: true\n", "alpha")
 	rec.Script(execx.Result{Output: []byte(`{"nftables":[` +
 		`{"chain":{"family":"ip","table":"filter","name":"INPUT","type":"filter","hook":"input","prio":0,"policy":"accept"}},` +
+		`{"rule":{"family":"ip","table":"filter","chain":"ts-input","expr":[{"drop":null}]}},` +
 		`{"rule":{"family":"ip","table":"filter","chain":"INPUT","expr":[{"jump":{"target":"ts-input"}}]}}]}`)},
 		"nft", "-j", "list", "ruleset")
 
@@ -153,6 +154,7 @@ func TestTheReconcilerRecordsNoHookOfTsInputWithoutHostAccess(t *testing.T) {
 	r := nftReconciler(t, config.BackendNftables, rec)
 	rec.Script(execx.Result{Output: []byte(`{"nftables":[` +
 		`{"chain":{"family":"ip","table":"filter","name":"INPUT","type":"filter","hook":"input","prio":0,"policy":"accept"}},` +
+		`{"rule":{"family":"ip","table":"filter","chain":"ts-input","expr":[{"drop":null}]}},` +
 		`{"rule":{"family":"ip","table":"filter","chain":"INPUT","expr":[{"jump":{"target":"ts-input"}}]}}]}`)},
 		"nft", "-j", "list", "ruleset")
 

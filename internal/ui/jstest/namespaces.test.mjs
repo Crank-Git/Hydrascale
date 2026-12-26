@@ -43,7 +43,6 @@ function statusOf(tailnets) {
       NsName: `ns-${tailnet.id}`,
       NsExists: tailnet.nsExists !== false,
       DaemonHealthy: tailnet.healthy !== false,
-      Routes: [],
       measured_reachability: tailnet.reachability || null,
     };
     if (tailnet.error) {

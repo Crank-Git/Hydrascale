@@ -299,11 +299,13 @@ accepts it. The operator answered "Refuse + guide", the same as for the Docker c
   remedies as FR-nft-71.
 - **FR-nft-73** — With the backend `nftables` and host access on for at least one tailnet,
   `hydrascale serve` and `hydrascale init` refuse to start while a base chain on the hook
-  `input` in a table other than `inet hydrascale` has a rule that jumps or goes to the chain
-  `ts-input`. The message names the family, the table, and the chain of the hook. It also
-  names two remedies: run `tailscale set --netfilter-mode=nodivert` on the host
-  `tailscaled`, or set `firewall_backend: iptables` in Hydrascale. A table that holds the
-  chain `ts-input` and no such jump does not stop the start. A start with host access off
+  `input` in a table other than `inet hydrascale` has a rule that jumps or goes to a chain
+  `ts-input` that holds a drop rule. The message names the family, the table, and the chain
+  of the hook. It also names three remedies: run `tailscale set --netfilter-mode=nodivert` on
+  the host `tailscaled`, give the host the node attribute `disable-linux-cgnat-drop-rule`, or
+  set `firewall_backend: iptables` in Hydrascale. A table that holds the chain `ts-input` and
+  no such jump does not stop the start. A chain `ts-input` with no drop rule does not stop
+  the start either. A start with host access off
   for every tailnet does not stop either.
 - **FR-nft-74** — The event `access.foreign_drop` also reports a hook of `ts-input` when
   host access is on for at least one tailnet. The message names the hook and the two
@@ -589,6 +591,7 @@ attribute. The compiler fixes the final text, and a test asserts it.
 | Docker runs with the `iptables` backend and a stale `FORWARD` policy `DROP`. | At start, the daemon refuses with the message of FR-nft-71. After the start, the table `ip filter` drops and the daemon records `access.foreign_drop` with the remedies. |
 | The host `tailscaled` runs in the netfilter mode `on`, and host access is on for a tailnet. | At start, the daemon refuses with the message of FR-nft-73. After the start, the daemon records `access.foreign_drop` with the remedies. |
 | The host `tailscaled` runs in the mode `nodivert`, or every tailnet has host access off. | The daemon starts. The chain `ts-input` has no jump from a base chain, or no reply reaches the host. |
+| The control server gives the host the node attribute `disable-linux-cgnat-drop-rule`. | The daemon starts. The chain `ts-input` returns the traffic of `100.64.0.0/10` and holds no drop rule. |
 | Another table holds a base chain on the hook `input` with the policy `drop`. | The daemon starts and records `access.foreign_drop` on the first tick. |
 | The start cannot read `nft -j list ruleset`. | The daemon refuses to start with the output of `nft`, because it cannot state that no table drops tailnet traffic. |
 | Docker runs with the `nftables` backend. | `ip docker-bridges` holds its own chains, and the foreign drop event names it when it has the policy `drop`. The tailnet traffic of the test host works, as issue #494 measured for the `iptables` backend. |

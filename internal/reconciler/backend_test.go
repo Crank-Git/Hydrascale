@@ -89,7 +89,7 @@ func switchFixture(t *testing.T, backend string, held ...string) (*Reconciler, *
 	log := &callLog{}
 	ns := &removerNS{mockNS: newMockNS(), log: log}
 	ns.namespaces[ns.GetName("alpha")] = true
-	r := New(writeAccessConfig(t, "", "alpha"), ns, newMockDaemon(), newMockRouting(), time.Second, nil, "10.200.0.0/16",
+	r := New(writeAccessConfig(t, "", "alpha"), ns, newMockDaemon(), time.Second, nil, "10.200.0.0/16",
 		WithFirewallBackend(backend))
 
 	newW := &logWriter{name: "new", log: log}
@@ -331,7 +331,7 @@ func TestARestartOnTheIptablesBackendRemovesNoNamespaceRule(t *testing.T) {
 	ns := &removerNS{mockNS: newMockNS(), log: log}
 	nsName := ns.GetName("corp")
 	ns.namespaces[nsName] = true
-	r := New(writePublishConfig(t), ns, newMockDaemon(), newMockRouting(), time.Second, nil, "10.200.0.0/16")
+	r := New(writePublishConfig(t), ns, newMockDaemon(), time.Second, nil, "10.200.0.0/16")
 	r.SetChainWriter(&fakeChainWriter{})
 
 	if err := r.Shutdown(); err != nil {
@@ -387,7 +387,7 @@ func TestAReloadWithAChangedFirewallBackendKeepsTheBackendAndRecordsOneEvent(t *
 	if err := os.WriteFile(cfgPath, append(data, []byte("firewall_backend: nftables\n")...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	r := New(cfgPath, newMockNS(), newMockDaemon(), newMockRouting(), time.Second, nil, "10.200.0.0/16")
+	r := New(cfgPath, newMockNS(), newMockDaemon(), time.Second, nil, "10.200.0.0/16")
 
 	r.CheckBackendReload()
 
@@ -409,7 +409,7 @@ func TestAReloadWithAChangedFirewallBackendKeepsTheBackendAndRecordsOneEvent(t *
 }
 
 func TestAReloadWithTheSameFirewallBackendRecordsNoEvent(t *testing.T) {
-	r := New(writeAccessConfig(t, "", "alpha"), newMockNS(), newMockDaemon(), newMockRouting(), time.Second, nil, "10.200.0.0/16")
+	r := New(writeAccessConfig(t, "", "alpha"), newMockNS(), newMockDaemon(), time.Second, nil, "10.200.0.0/16")
 	r.CheckBackendReload()
 	if hasEvent(r, "access.backend_reload_ignored", "") {
 		t.Errorf("events = %v", r.Events())

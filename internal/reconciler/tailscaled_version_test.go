@@ -20,7 +20,7 @@ func versionEvents(r *Reconciler) []Event {
 func TestReconcileRecordsAnEventForATailscaledOlderThanTheMinimum(t *testing.T) {
 	cfgPath := writeTestConfig(t, "alpha")
 	ns, dm := newMockNS(), newMockDaemon()
-	r := newTestReconciler(cfgPath, ns, dm, newMockRouting())
+	r := newTestReconciler(cfgPath, ns, dm)
 	rec := execx.NewRecorder(t)
 	rec.Script(execx.Result{Output: []byte("1.104.3\n")}, "tailscaled", "--version")
 	r.SetRunner(rec)
@@ -44,7 +44,7 @@ func TestReconcileRecordsAnEventForATailscaledOlderThanTheMinimum(t *testing.T) 
 
 func TestReconcileChecksTheTailscaledVersionOnce(t *testing.T) {
 	cfgPath := writeTestConfig(t, "alpha")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 	rec := execx.NewRecorder(t)
 	rec.Script(execx.Result{Output: []byte("1.104.3\n")}, "tailscaled", "--version")
 	r.SetRunner(rec)
@@ -61,7 +61,7 @@ func TestReconcileChecksTheTailscaledVersionOnce(t *testing.T) {
 
 func TestReconcileRecordsNoEventForASafeTailscaled(t *testing.T) {
 	cfgPath := writeTestConfig(t, "alpha")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 	rec := execx.NewRecorder(t)
 	rec.Script(execx.Result{Output: []byte("1.106.5\n")}, "tailscaled", "--version")
 	r.SetRunner(rec)
@@ -75,7 +75,7 @@ func TestReconcileRecordsNoEventForASafeTailscaled(t *testing.T) {
 func TestReconcileRecordsAnEventForAVersionThatItCannotRead(t *testing.T) {
 	cfgPath := writeTestConfig(t, "alpha")
 	ns := newMockNS()
-	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, ns, newMockDaemon())
 	rec := execx.NewRecorder(t)
 	rec.Script(execx.Result{Output: []byte("unknown\n")}, "tailscaled", "--version")
 	r.SetRunner(rec)

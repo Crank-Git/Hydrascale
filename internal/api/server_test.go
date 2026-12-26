@@ -20,7 +20,6 @@ import (
 	"hydrascale/internal/execx"
 	"hydrascale/internal/namespaces"
 	"hydrascale/internal/reconciler"
-	"hydrascale/internal/routing"
 	"hydrascale/internal/session"
 )
 
@@ -135,18 +134,6 @@ func (m *mockDaemon) GetSplitDNSRoutes(ctx context.Context, nsName, tailnetID st
 	return nil, nil
 }
 
-type mockRouting struct{}
-
-func (m *mockRouting) PollStatus(nsName, socketPath string) ([]routing.Route, error) {
-	return nil, nil
-}
-func (m *mockRouting) SyncRoutes(nsName string, routes []routing.Route, infraSubnet string) error {
-	return nil
-}
-func (m *mockRouting) ListRoutes(nsName string, infraSubnet string) ([]string, error) {
-	return nil, nil
-}
-
 // --- Helpers ---
 
 func writeTestConfig(t *testing.T, tailnets ...string) string {
@@ -166,7 +153,7 @@ func writeTestConfig(t *testing.T, tailnets ...string) string {
 }
 
 func newTestReconciler(cfgPath string) *reconciler.Reconciler {
-	return reconciler.New(cfgPath, newMockNS(), newMockDaemon(), &mockRouting{}, 1*time.Second, nil, "10.200.0.0/16")
+	return reconciler.New(cfgPath, newMockNS(), newMockDaemon(), 1*time.Second, nil, "10.200.0.0/16")
 }
 
 // maxSocketPathLen is the size of sun_path on Linux. bind returns EINVAL for a longer
@@ -446,7 +433,7 @@ func TestServerShutdownCleanup(t *testing.T) {
 // Verify ReconcileResponse.Message is populated on failure.
 func TestReconcileEndpointError(t *testing.T) {
 	// Use a non-existent config path so Reconcile() returns an error.
-	r := reconciler.New("/nonexistent/config.yaml", newMockNS(), newMockDaemon(), &mockRouting{}, time.Second, nil, "10.200.0.0/16")
+	r := reconciler.New("/nonexistent/config.yaml", newMockNS(), newMockDaemon(), time.Second, nil, "10.200.0.0/16")
 	socketPath := tempSocketPath(t, "err-api.sock")
 	srv := NewServer(socketPath, r)
 	if err := srv.Start(); err != nil {
@@ -491,7 +478,7 @@ func TestDetailEndpoint_HappyPath(t *testing.T) {
 			"nodekeyA": {HostName: "alpha-peer", OS: "android", Online: false, TailscaleIPs: []string{"100.64.1.2"}},
 		},
 	}
-	r := reconciler.New(cfgPath, newMockNS(), md, &mockRouting{}, 1*time.Second, nil, "10.200.0.0/16")
+	r := reconciler.New(cfgPath, newMockNS(), md, 1*time.Second, nil, "10.200.0.0/16")
 	_, client, cleanup := startTestServer(t, r)
 	defer cleanup()
 
@@ -554,7 +541,7 @@ func TestConfigEndpoint_HostAccess(t *testing.T) {
 	if err := config.SaveConfig(cfgPath, cfg); err != nil {
 		t.Fatalf("SaveConfig: %v", err)
 	}
-	r := reconciler.New(cfgPath, newMockNS(), newMockDaemon(), &mockRouting{}, 1*time.Second, nil, "10.200.0.0/16")
+	r := reconciler.New(cfgPath, newMockNS(), newMockDaemon(), 1*time.Second, nil, "10.200.0.0/16")
 	_, client, cleanup := startTestServer(t, r)
 	defer cleanup()
 
@@ -587,7 +574,7 @@ func TestDetailEndpoint_DaemonStarting(t *testing.T) {
 	md := newMockDaemon()
 	md.statusResult = nil
 	md.statusErr = nil
-	r := reconciler.New(cfgPath, newMockNS(), md, &mockRouting{}, 1*time.Second, nil, "10.200.0.0/16")
+	r := reconciler.New(cfgPath, newMockNS(), md, 1*time.Second, nil, "10.200.0.0/16")
 	_, client, cleanup := startTestServer(t, r)
 	defer cleanup()
 
@@ -607,7 +594,7 @@ func TestDetailEndpoint_DaemonError(t *testing.T) {
 	cfgPath := writeTestConfig(t, "alpha")
 	md := newMockDaemon()
 	md.statusErr = fmt.Errorf("context deadline exceeded")
-	r := reconciler.New(cfgPath, newMockNS(), md, &mockRouting{}, 1*time.Second, nil, "10.200.0.0/16")
+	r := reconciler.New(cfgPath, newMockNS(), md, 1*time.Second, nil, "10.200.0.0/16")
 	_, client, cleanup := startTestServer(t, r)
 	defer cleanup()
 
@@ -639,7 +626,7 @@ func TestDetailEndpoint_NoPeers(t *testing.T) {
 		Self: daemon.StatusNode{TailscaleIPs: []string{"100.64.1.1"}},
 		Peer: map[string]daemon.StatusNode{},
 	}
-	r := reconciler.New(cfgPath, newMockNS(), md, &mockRouting{}, 1*time.Second, nil, "10.200.0.0/16")
+	r := reconciler.New(cfgPath, newMockNS(), md, 1*time.Second, nil, "10.200.0.0/16")
 	_, client, cleanup := startTestServer(t, r)
 	defer cleanup()
 
@@ -686,7 +673,7 @@ func TestSocketGroupLog(t *testing.T) {
 
 func TestAddTailnet_PersistsControlURLAndHostAccess(t *testing.T) {
 	cfgPath := writeTestConfig(t) // start empty
-	r := reconciler.New(cfgPath, newMockNS(), newMockDaemon(), &mockRouting{}, 1*time.Second, nil, "10.200.0.0/16")
+	r := reconciler.New(cfgPath, newMockNS(), newMockDaemon(), 1*time.Second, nil, "10.200.0.0/16")
 	_, client, cleanup := startTestServer(t, r)
 	defer cleanup()
 
@@ -724,7 +711,7 @@ func TestAddTailnet_PersistsControlURLAndHostAccess(t *testing.T) {
 
 func TestAddTailnet_RejectsInvalidControlURL(t *testing.T) {
 	cfgPath := writeTestConfig(t)
-	r := reconciler.New(cfgPath, newMockNS(), newMockDaemon(), &mockRouting{}, 1*time.Second, nil, "10.200.0.0/16")
+	r := reconciler.New(cfgPath, newMockNS(), newMockDaemon(), 1*time.Second, nil, "10.200.0.0/16")
 	_, client, cleanup := startTestServer(t, r)
 	defer cleanup()
 
@@ -820,7 +807,7 @@ func TestDetailEndpoint_HoldsTheServicesOfTheTailnet(t *testing.T) {
 			"nodekeyA": {HostName: "alpha-peer", TailscaleIPs: []string{"100.64.1.2"}},
 		},
 	}
-	r := reconciler.New(cfgPath, newMockNS(), md, &mockRouting{}, 1*time.Second, nil, "10.200.0.0/16")
+	r := reconciler.New(cfgPath, newMockNS(), md, 1*time.Second, nil, "10.200.0.0/16")
 	_, client, cleanup := startTestServer(t, r)
 	defer cleanup()
 
@@ -872,7 +859,7 @@ func TestDetailEndpoint_StatesNoHostNameForAServiceThatHoldsNoDNSLabel(t *testin
 			},
 		},
 	}
-	r := reconciler.New(cfgPath, newMockNS(), md, &mockRouting{}, 1*time.Second, nil, "10.200.0.0/16")
+	r := reconciler.New(cfgPath, newMockNS(), md, 1*time.Second, nil, "10.200.0.0/16")
 	_, client, cleanup := startTestServer(t, r)
 	defer cleanup()
 

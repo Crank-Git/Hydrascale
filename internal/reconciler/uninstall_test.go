@@ -19,7 +19,7 @@ func uninstallFixture(t *testing.T, cfgPath string, tailnets ...string) (*Reconc
 	for _, id := range tailnets {
 		ns.namespaces[ns.GetName(id)] = true
 	}
-	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, ns, newMockDaemon())
 
 	log := &callLog{}
 	w4 := &fakeChainWriter{log: log}

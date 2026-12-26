@@ -9,8 +9,8 @@ allowed-tools: Bash, Read
 
 The daemon changes the host network. A unit test replaces the command runner, so it
 proves which commands the code runs — not what the kernel does with them. A change to
-`internal/access`, `internal/namespaces`, `internal/routing`, `internal/hostaccess`, or
-the DNS overlay is not done until it runs on a real Linux host.
+`internal/access`, `internal/namespaces`, `internal/hostaccess`, or the DNS overlay is not
+done until it runs on a real Linux host.
 
 ## The arguments
 

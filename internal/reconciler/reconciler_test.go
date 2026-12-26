@@ -14,7 +14,6 @@ import (
 	"hydrascale/internal/config"
 	"hydrascale/internal/daemon"
 	"hydrascale/internal/namespaces"
-	"hydrascale/internal/routing"
 )
 
 func TestSafeStateDir(t *testing.T) {
@@ -283,40 +282,6 @@ func (m *mockDaemon) GetSplitDNSRoutes(ctx context.Context, nsName, tailnetID st
 	return m.splitRoutes[tailnetID], nil
 }
 
-type mockRouting struct {
-	routes   map[string][]routing.Route
-	pollErr  error
-	syncErr  error
-	listErr  error
-	listResp []string
-}
-
-func newMockRouting() *mockRouting {
-	return &mockRouting{routes: make(map[string][]routing.Route)}
-}
-
-func (m *mockRouting) PollStatus(nsName, socketPath string) ([]routing.Route, error) {
-	if m.pollErr != nil {
-		return nil, m.pollErr
-	}
-	return m.routes[nsName], nil
-}
-
-func (m *mockRouting) SyncRoutes(nsName string, routes []routing.Route, infraSubnet string) error {
-	if m.syncErr != nil {
-		return m.syncErr
-	}
-	m.routes[nsName] = routes
-	return nil
-}
-
-func (m *mockRouting) ListRoutes(nsName string, infraSubnet string) ([]string, error) {
-	if m.listErr != nil {
-		return nil, m.listErr
-	}
-	return m.listResp, nil
-}
-
 // --- Helper ---
 
 func writeTestConfig(t *testing.T, tailnets ...string) string {
@@ -335,15 +300,15 @@ func writeTestConfig(t *testing.T, tailnets ...string) string {
 	return cfgPath
 }
 
-func newTestReconciler(cfgPath string, ns *mockNS, dm *mockDaemon, rt *mockRouting) *Reconciler {
-	return New(cfgPath, ns, dm, rt, 1*time.Second, nil, "10.200.0.0/16")
+func newTestReconciler(cfgPath string, ns *mockNS, dm *mockDaemon) *Reconciler {
+	return New(cfgPath, ns, dm, 1*time.Second, nil, "10.200.0.0/16")
 }
 
 // --- Tests ---
 
 func TestDesiredState(t *testing.T) {
 	cfgPath := writeTestConfig(t, "alpha", "beta", "gamma")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 
 	desired, err := r.DesiredState()
 	if err != nil {
@@ -364,16 +329,15 @@ func TestDiff_CreateAll(t *testing.T) {
 	cfgPath := writeTestConfig(t, "a", "b", "c")
 	ns := newMockNS()
 	dm := newMockDaemon()
-	rt := newMockRouting()
-	r := newTestReconciler(cfgPath, ns, dm, rt)
+	r := newTestReconciler(cfgPath, ns, dm)
 
 	desired, _ := r.DesiredState()
 	actual := make(map[string]*TailnetState) // empty
 
 	actions := r.Diff(desired, actual)
 
-	// Two-phase reconcile: new tailnets get create_ns + start_daemon only (no sync_routes).
-	// Route sync happens on the next cycle once daemons are healthy.
+	// Two-phase reconcile: new tailnets get create_ns + start_daemon only.
+	// Host access sync happens on the next cycle once daemons are healthy.
 	if len(actions) != 6 {
 		t.Errorf("len(actions) = %d, want 6 (3 tailnets x 2 actions: create_ns + start_daemon)", len(actions))
 		for _, a := range actions {
@@ -395,8 +359,7 @@ func TestDiff_DeleteExtra(t *testing.T) {
 	cfgPath := writeTestConfig(t, "keep1", "keep2")
 	ns := newMockNS()
 	dm := newMockDaemon()
-	rt := newMockRouting()
-	r := newTestReconciler(cfgPath, ns, dm, rt)
+	r := newTestReconciler(cfgPath, ns, dm)
 
 	desired, _ := r.DesiredState()
 	actual := map[string]*TailnetState{
@@ -407,7 +370,7 @@ func TestDiff_DeleteExtra(t *testing.T) {
 
 	actions := r.Diff(desired, actual)
 
-	// Should have stop + delete for "remove", plus sync_routes for keep1 and keep2
+	// Should have stop + delete for "remove", and nothing for keep1 and keep2
 	stopCount := countActions(actions)[ActionStopDaemon]
 	deleteCount := countActions(actions)[ActionDeleteNS]
 	if stopCount != 1 {
@@ -419,9 +382,11 @@ func TestDiff_DeleteExtra(t *testing.T) {
 }
 
 func TestDiff_NoChanges(t *testing.T) {
-	// Desired == Actual, all healthy. Only sync_routes actions.
+	// Desired == Actual, all healthy.
 	cfgPath := writeTestConfig(t, "x", "y")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
+	// An earlier tick removed the host access rules of both namespaces.
+	r.hostAccessRules = map[string]bool{"x": false, "y": false}
 
 	desired, _ := r.DesiredState()
 	actual := map[string]*TailnetState{
@@ -438,15 +403,16 @@ func TestDiff_NoChanges(t *testing.T) {
 	if counts[ActionDeleteNS] != 0 {
 		t.Errorf("delete_ns = %d, want 0", counts[ActionDeleteNS])
 	}
-	// Should only have sync_routes
-	if counts[ActionSyncRoutes] != 2 {
-		t.Errorf("sync_routes = %d, want 2", counts[ActionSyncRoutes])
+	// The daemon changes nothing in a healthy namespace with no host access. tailscaled owns
+	// the routes of its namespace, and the operator owns every other one.
+	if len(actions) != 0 {
+		t.Errorf("actions = %v, want none", actions)
 	}
 }
 
 func TestDiff_UnhealthyDaemon(t *testing.T) {
 	cfgPath := writeTestConfig(t, "sick")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 
 	desired, _ := r.DesiredState()
 	actual := map[string]*TailnetState{
@@ -487,8 +453,7 @@ func TestApply_PartialFailure(t *testing.T) {
 	ns := newMockNS()
 	dm := newMockDaemon()
 	dm.startErr["fail"] = fmt.Errorf("simulated failure")
-	rt := newMockRouting()
-	r := newTestReconciler(cfgPath, ns, dm, rt)
+	r := newTestReconciler(cfgPath, ns, dm)
 
 	actions := []Action{
 		{Type: ActionStartDaemon, TailnetID: "ok", NsName: "ns-ok"},
@@ -512,8 +477,7 @@ func TestApply_ErrorStateAfterMaxFailures(t *testing.T) {
 	ns := newMockNS()
 	dm := newMockDaemon()
 	dm.startErr["bad"] = fmt.Errorf("always fails")
-	rt := newMockRouting()
-	r := newTestReconciler(cfgPath, ns, dm, rt)
+	r := newTestReconciler(cfgPath, ns, dm)
 
 	action := Action{Type: ActionStartDaemon, TailnetID: "bad", NsName: "ns-bad"}
 
@@ -541,8 +505,7 @@ func TestResetError(t *testing.T) {
 	ns := newMockNS()
 	dm := newMockDaemon()
 	dm.startErr["recover"] = fmt.Errorf("fails")
-	rt := newMockRouting()
-	r := newTestReconciler(cfgPath, ns, dm, rt)
+	r := newTestReconciler(cfgPath, ns, dm)
 
 	// Push into error state
 	action := Action{Type: ActionStartDaemon, TailnetID: "recover", NsName: "ns-recover"}
@@ -569,8 +532,7 @@ func TestReconcile_FullCycle(t *testing.T) {
 	cfgPath := writeTestConfig(t, "alpha", "beta")
 	ns := newMockNS()
 	dm := newMockDaemon()
-	rt := newMockRouting()
-	r := newTestReconciler(cfgPath, ns, dm, rt)
+	r := newTestReconciler(cfgPath, ns, dm)
 
 	if err := r.Reconcile(); err != nil {
 		t.Fatalf("Reconcile: %v", err)
@@ -601,8 +563,7 @@ func TestReconcile_Converges(t *testing.T) {
 	cfgPath := writeTestConfig(t, "stable")
 	ns := newMockNS()
 	dm := newMockDaemon()
-	rt := newMockRouting()
-	r := newTestReconciler(cfgPath, ns, dm, rt)
+	r := newTestReconciler(cfgPath, ns, dm)
 
 	// First reconcile creates everything
 	r.Reconcile()
@@ -611,7 +572,7 @@ func TestReconcile_Converges(t *testing.T) {
 	r.Reconcile()
 
 	// After first reconcile, mocks mark daemons as healthy. Second reconcile
-	// should find healthy daemons and emit sync_routes actions (not "no changes needed").
+	// should find healthy daemons and still complete.
 	events := r.Events()
 	hasReconcileComplete := false
 	for _, e := range events {
@@ -626,7 +587,7 @@ func TestReconcile_Converges(t *testing.T) {
 
 func TestLoop_CancelledContext(t *testing.T) {
 	cfgPath := writeTestConfig(t)
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -650,7 +611,7 @@ func TestLoop_CancelledContext(t *testing.T) {
 }
 
 func TestDesiredState_MissingConfig(t *testing.T) {
-	r := newTestReconciler("/nonexistent/config.yaml", newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler("/nonexistent/config.yaml", newMockNS(), newMockDaemon())
 	_, err := r.DesiredState()
 	if err == nil {
 		t.Fatal("expected error for missing config")
@@ -659,7 +620,7 @@ func TestDesiredState_MissingConfig(t *testing.T) {
 
 func TestEvents_MaxCap(t *testing.T) {
 	cfgPath := writeTestConfig(t)
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 
 	// Emit more than 1000 events
 	for i := 0; i < 1010; i++ {
@@ -711,7 +672,6 @@ func TestShutdown_StopsAllDaemons(t *testing.T) {
 	cfgPath := writeTestConfig(t, "one", "two", "three")
 	ns := newMockNS()
 	dm := newMockDaemon()
-	rt := newMockRouting()
 
 	// Simulate 3 healthy namespaces
 	for _, id := range []string{"one", "two", "three"} {
@@ -720,7 +680,7 @@ func TestShutdown_StopsAllDaemons(t *testing.T) {
 		dm.healthy[id] = true
 	}
 
-	r := newTestReconciler(cfgPath, ns, dm, rt)
+	r := newTestReconciler(cfgPath, ns, dm)
 
 	if err := r.Shutdown(); err != nil {
 		t.Fatalf("Shutdown: %v", err)
@@ -752,8 +712,7 @@ func TestLastErrors_TracksErrors(t *testing.T) {
 	ns := newMockNS()
 	dm := newMockDaemon()
 	dm.startErr["fail"] = fmt.Errorf("simulated failure")
-	rt := newMockRouting()
-	r := newTestReconciler(cfgPath, ns, dm, rt)
+	r := newTestReconciler(cfgPath, ns, dm)
 
 	actions := []Action{
 		{Type: ActionStartDaemon, TailnetID: "ok", NsName: "ns-ok"},
@@ -776,7 +735,7 @@ func TestLastErrors_TracksErrors(t *testing.T) {
 
 func TestDiff_ControlURL(t *testing.T) {
 	cfgPath := writeTestConfig(t)
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 
 	desired := map[string]config.Tailnet{
 		"hs": {ID: "hs", AuthKey: "key1", ControlURL: "https://headscale.example.com"},
@@ -809,7 +768,7 @@ func TestGetTailscaleStatus_HappyPath(t *testing.T) {
 	dm.statusResult = &daemon.TailscaleStatus{
 		Self: daemon.StatusNode{TailscaleIPs: []string{"100.64.0.1"}},
 	}
-	r := newTestReconciler(cfgPath, newMockNS(), dm, newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), dm)
 	status, err := r.GetTailscaleStatus(context.Background(), "myriad")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -826,7 +785,7 @@ func TestGetTailscaleStatus_HappyPath(t *testing.T) {
 // propagates errors from DesiredState() (e.g., missing or unreadable config).
 func TestGetTailscaleStatus_DesiredStateFailure(t *testing.T) {
 	// Point the reconciler at a path that doesn't exist so DesiredState fails.
-	r := newTestReconciler("/nonexistent/path/config.yaml", newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler("/nonexistent/path/config.yaml", newMockNS(), newMockDaemon())
 	_, err := r.GetTailscaleStatus(context.Background(), "anytailnet")
 	if err == nil {
 		t.Fatal("expected error from GetTailscaleStatus when config is missing, got nil")
@@ -837,7 +796,7 @@ func TestGetTailscaleStatus_DesiredStateFailure(t *testing.T) {
 // ErrTailnetNotFound (wrapped) when the requested ID is not in config.
 func TestGetTailscaleStatus_NotFound(t *testing.T) {
 	cfgPath := writeTestConfig(t, "other")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 	_, err := r.GetTailscaleStatus(context.Background(), "nonexistent")
 	if err == nil {
 		t.Fatal("expected error, got nil")

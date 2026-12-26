@@ -2,7 +2,6 @@
 paths:
   - "internal/access/**/*.go"
   - "internal/namespaces/**/*.go"
-  - "internal/routing/**/*.go"
   - "internal/hostaccess/**/*.go"
 ---
 

@@ -22,7 +22,7 @@ import (
 func startValidationServer(t *testing.T, tailnets ...string) (cfgPath string, post func(path, body string) (int, string)) {
 	t.Helper()
 	cfgPath = writeTestConfig(t, tailnets...)
-	r := reconciler.New(cfgPath, newMockNS(), newMockDaemon(), &mockRouting{}, time.Second, nil, "10.200.0.0/16")
+	r := reconciler.New(cfgPath, newMockNS(), newMockDaemon(), time.Second, nil, "10.200.0.0/16")
 	socketPath := tempSocketPath(t, "val-api.sock")
 	srv := NewServer(socketPath, r)
 	if err := srv.Start(); err != nil {

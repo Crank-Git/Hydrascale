@@ -35,7 +35,7 @@ func splitStatus(domains ...string) *daemon.TailscaleStatus {
 func TestTheSplitDNSConflictEventReachesTheReconciler(t *testing.T) {
 	cfgPath := writeTestConfig(t)
 	ha := newHostAccessManager(t)
-	r := New(cfgPath, newMockNS(), newMockDaemon(), newMockRouting(), time.Second, ha, "10.200.0.0/16")
+	r := New(cfgPath, newMockNS(), newMockDaemon(), time.Second, ha, "10.200.0.0/16")
 
 	ha.Sync("alpha", splitStatus("shared.example.com"), "10.200.0.2", "vh001", "10.200.0.1", "ns-alpha")
 	ha.Sync("beta", splitStatus("shared.example.com"), "10.200.0.6", "vh002", "10.200.0.5", "ns-beta")
@@ -55,7 +55,7 @@ func TestFetchStatusKeepsTheStatusWhenTheSplitDNSReadFails(t *testing.T) {
 	dm := newMockDaemon()
 	dm.statusResult = &daemon.TailscaleStatus{MagicDNSSuffix: "corp.ts.net"}
 	dm.splitErr = errors.New("tailscale: unknown command: dns status")
-	r := newTestReconciler(cfgPath, newMockNS(), dm, newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), dm)
 
 	status, err := r.fetchStatus("ns-corp", "corp")
 	if err != nil {
@@ -76,7 +76,7 @@ func TestFetchStatusCopiesTheSplitDNSDomains(t *testing.T) {
 	dm := newMockDaemon()
 	dm.statusResult = &daemon.TailscaleStatus{MagicDNSSuffix: "corp.ts.net"}
 	dm.splitRoutes["corp"] = []string{"acme.example.com", "zeta.example.com"}
-	r := newTestReconciler(cfgPath, newMockNS(), dm, newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), dm)
 
 	status, err := r.fetchStatus("ns-corp", "corp")
 	if err != nil {
@@ -93,7 +93,7 @@ func TestFetchStatusReturnsTheStatusFailure(t *testing.T) {
 	cfgPath := writeTestConfig(t)
 	dm := newMockDaemon()
 	dm.statusErr = errors.New("tailscale status: connection refused")
-	r := newTestReconciler(cfgPath, newMockNS(), dm, newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), dm)
 
 	if _, err := r.fetchStatus("ns-corp", "corp"); err == nil {
 		t.Fatal("fetchStatus returned no error for a failed status read")
@@ -105,13 +105,13 @@ func TestFetchStatusReturnsTheStatusFailure(t *testing.T) {
 // reports nil.
 func TestSplitDNSReportMapsTheHostAccessReport(t *testing.T) {
 	cfgPath := writeTestConfig(t)
-	plain := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	plain := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 	if got := plain.SplitDNSReport(); got != nil {
 		t.Errorf("SplitDNSReport without a host access manager = %v, want nil", got)
 	}
 
 	ha := newHostAccessManager(t)
-	r := New(cfgPath, newMockNS(), newMockDaemon(), newMockRouting(), time.Second, ha, "10.200.0.0/16")
+	r := New(cfgPath, newMockNS(), newMockDaemon(), time.Second, ha, "10.200.0.0/16")
 	ha.Sync("alpha", splitStatus("shared.example.com"), "10.200.0.2", "vh001", "10.200.0.1", "ns-alpha")
 	ha.Sync("beta", splitStatus("shared.example.com"), "10.200.0.6", "vh002", "10.200.0.5", "ns-beta")
 
