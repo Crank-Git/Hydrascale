@@ -55,6 +55,11 @@ Click **Validate**. The console sends the document to the control server, which 
 it and writes nothing. On success, the console shows a "validated" result with the
 sentence "The control server accepted the document.", and it enables **Push**.
 
+If the control server rejects the document, the console shows one row for each error, with
+its line number. If the console shows "The control server did not check the document.", the
+document is not the cause. Read the reason below that sentence. Examples are a refused
+credential and a rate limit.
+
 > **Known limitation:** This review did not click Push. Pushing sends the document to a
 > live tailnet's control server, so this page does not describe what a push looks like.
 

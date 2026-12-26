@@ -70,7 +70,7 @@ Headscale exposes its gRPC service over a grpc-gateway REST bridge, so this proj
 | `PUT /api/v1/policy` | Succeeds only when the control server runs `policy.mode: "database"`. `hscontrol/types/config.go:54` at tag `v0.29.3` declares the value. |
 | `POST /api/v1/policy/check` | Checks a document for errors. Used as the validate step. |
 | `GET /api/headscale/v0/version` | Public route of Headscale 0.30 and later. It answers 200 with the header `Headscale-Version`. Headscale 0.29 answers 404 to a request with a valid API key, and 401 to a request with none, because it checks the key before the route. Measured on v0.29.9 and v0.30.0-beta.1 on 2026-12-26. The daemon probes it to select the API. |
-| `GET /api/headscale/v0/policy` | Returns the policy and an `ETag` header. Headscale 0.30 adds it, and 0.30 deprecates `/api/v1`. |
+| `GET /api/headscale/v0/policy` | Returns the policy, an `ETag` header, and the fields `mode` (`database` or `file`) and `path`. Headscale 0.30 adds it, and 0.30 deprecates `/api/v1`. |
 | `PUT /api/headscale/v0/policy` | Writes the policy. The `If-Match` header carries the ETag value, and a mismatch returns HTTP 412. `?dryRun=true` validates and stores nothing. |
 
 Authentication is a bearer token holding a Headscale API key.
@@ -93,6 +93,13 @@ lines 194-213 and
   not from the status.
 - An error answer of the REST bridge has the shape
   `{"code": <number>, "message": "<text>", "details": []}`.
+- `CheckPolicy` answers HTTP 400 for a document that it rejects, and HTTP 500 for a failure
+  of its own. The message of a failed assertion starts with `test(s) failed`. Measured on
+  v0.29.9 on 2026-12-26.
+- `PUT /api/headscale/v0/policy` answers HTTP 422 with the code `policy_invalid` for a
+  document that it rejects. `details.failedTests` holds the failed assertions. A refused key
+  is HTTP 401, a rate limit is HTTP 429, and an unhealthy server is HTTP 503. Measured on
+  v0.30.0-beta.1 on 2026-12-26, except for 429 and 503, which come from the source.
 
 ## Rules
 

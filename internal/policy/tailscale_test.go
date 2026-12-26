@@ -411,6 +411,28 @@ func TestTheValidateResultPassesADocumentThatHoldsAWarning(t *testing.T) {
 	}
 }
 
+func TestAValidateRejectsADocumentAtStatus400AndReturnsAnErrorAtStatus429(t *testing.T) {
+	f := newFakeControlServer(t)
+	f.validateState = http.StatusBadRequest
+	f.validateBody = `{"message":"line 3, column 5: invalid character"}`
+	client := newTestClient(f)
+
+	result, err := client.ValidatePolicy(context.Background(), testDocument)
+	if err != nil {
+		t.Fatalf("ValidatePolicy returned an error for a malformed document: %v", err)
+	}
+	if result.Passed || result.Body != "line 3, column 5: invalid character" {
+		t.Errorf("result = %+v, want the message of the control server", result)
+	}
+
+	f.mu.Lock()
+	f.validateState = http.StatusTooManyRequests
+	f.mu.Unlock()
+	if result, err := client.ValidatePolicy(context.Background(), testDocument); err == nil {
+		t.Errorf("ValidatePolicy returned %+v and no error, and the control server checked nothing", result)
+	}
+}
+
 func TestTheValidateResultMarksNoWarningForADocumentError(t *testing.T) {
 	f := newFakeControlServer(t)
 	f.validateBody = `{"message":"line 3: unknown field \"acl\""}`

@@ -40,6 +40,7 @@ import {
   policySectionsEditRoute,
   policySectionsRoute,
   policyValidateRoute,
+  postureWithClauses,
   readFailure,
   referencingRules,
   referencingSentence,
@@ -829,7 +830,7 @@ test("a validate that the daemon refuses states the message of the daemon", asyn
   await state.validate("jbones");
 
   const model = entryOf(state, "jbones");
-  assert.equal(model.stage, "validate-failed");
+  assert.equal(model.stage, "validate-error");
   assert.equal(resultModel(model).errors[0].message, "the policy validate failed: the policy validate failed with HTTP 500");
 });
 
@@ -1058,8 +1059,11 @@ test("the console sends one request when the control server rate-limits the vali
   await state.validate("jbones");
 
   assert.equal(requests, 1);
-  assert.equal(entryOf(state, "jbones").stage, "validate-failed");
+  assert.equal(entryOf(state, "jbones").stage, "validate-error");
   assert.match(resultModel(entryOf(state, "jbones")).errors[0].message, /rate limit exceeded/);
+  // The control server checked nothing, so the region names no rejection of the document.
+  assert.equal(resultModel(entryOf(state, "jbones")).sentence, "The control server did not check the document.");
+  assert.equal(controlOf(actionsModel(entryOf(state, "jbones")), "push").disabled, true);
 });
 
 test("the console sends one request when the control server rate-limits the push", async () => {
@@ -3516,4 +3520,144 @@ test("a push that the control server rewrote stages no rule of its own", async (
   assert.equal(toggle.baseSections, null);
   assert.deepEqual(diffSummary(toggle.sections, toggle.baseSections), []);
   assert.deepEqual(ruleRows(toggle.sections, toggle.baseSections).map((row) => row.staged), [false]);
+});
+
+// ---------------------------------------------------------------------------
+// A document that the control server reads from a file, per FR-policy-27
+// ---------------------------------------------------------------------------
+
+const FILE_REASON =
+  'the Headscale control server runs the file policy mode, and a policy write needs policy.mode: "database". ' +
+  "The control server reads the policy from /etc/headscale/acl.hujson";
+
+function fileModeState() {
+  const state = createPolicyState({ request: async () => sectionsBody() });
+  state.setList(listBody());
+  state.setDocument("homelab", documentBody({ id: "homelab", kind: "headscale", write_available: false, reason: FILE_REASON }));
+  return state;
+}
+
+test("a document of the file policy mode states the mode and the path of the file", () => {
+  const markup = editorMarkup(entryOf(fileModeState(), "homelab"));
+
+  assert.match(markup, /The control server runs the file policy mode\./);
+  assert.match(markup, /\/etc\/headscale\/acl\.hujson/);
+  assert.match(markup, /<textarea class="pol-doc mono" readonly/);
+});
+
+test("the list states read only after a read that reports no write availability", () => {
+  const state = fileModeState();
+
+  const words = new Map(state.rows().map((row) => [row.id, row.word]));
+  assert.equal(words.get("homelab"), "read only");
+  assert.equal(words.get("jbones"), "read and write");
+});
+
+test("the visual editor of a read-only document disables each control and keeps the section nav", async () => {
+  const state = fileModeState();
+  await state.loadSections("homelab");
+  state.setView("homelab", "visual");
+
+  const markup = editorMarkup(entryOf(state, "homelab"), toggleModel(state, "homelab"));
+  const region = markup.indexOf('<fieldset class="pol-fixed" disabled>');
+  assert.ok(region > markup.indexOf('data-nav="rules"'), markup);
+  assert.ok(region < markup.indexOf("ac-matrix"), markup);
+
+  const writable = visualMarkup(sectionsBody());
+  assert.ok(!writable.includes("<fieldset"), writable);
+});
+
+// ---------------------------------------------------------------------------
+// Postures in the object form, per FR-vadv-20
+// ---------------------------------------------------------------------------
+
+const OBJECT_POSTURE = {
+  assertions: ["node:os == 'macos'", "node:tsVersion >= '1.40'"],
+  onFailure: { showAlerts: ["warn-in-client"] },
+};
+
+test("a posture in the object form shows its assertions as one expression", () => {
+  const markup = visualMarkup(sectionsBody({ postures: { "posture:mac": OBJECT_POSTURE } }), "postures");
+
+  assert.match(markup, /value="node:os == &#39;macos&#39; &amp;&amp; node:tsVersion &gt;= &#39;1\.40&#39;"/);
+});
+
+test("an edit of a posture keeps the form of the entry and each other field", () => {
+  assert.deepEqual(postureWithClauses(OBJECT_POSTURE, ["node:os == 'linux'"]), {
+    assertions: ["node:os == 'linux'"],
+    onFailure: { showAlerts: ["warn-in-client"] },
+  });
+  assert.deepEqual(postureWithClauses(["node:os == 'macos'"], ["node:os == 'linux'"]), ["node:os == 'linux'"]);
+});
+
+test("a posture of an unknown form draws read-only", () => {
+  const markup = visualMarkup(sectionsBody({ postures: { "posture:odd": { rule: "x" } } }), "postures");
+
+  assert.match(markup, /posture:odd/);
+  assert.ok(!markup.includes('data-act="save-posture"'), markup);
+});
+
+// ---------------------------------------------------------------------------
+// The limits of a rule, per FR-vacl-23
+// ---------------------------------------------------------------------------
+
+test("the rule list states the postures and the routers that limit a rule", () => {
+  const rows = ruleRows(sectionsBody({
+    acls: [{ action: "accept", src: ["group:ops"], dst: ["tag:db:*"], srcPosture: ["posture:mac"] }],
+    grants: [{ src: ["group:ops"], dst: ["tag:web"], ip: ["*"], via: ["tag:router"] }],
+  }));
+
+  assert.deepEqual(rows.map((row) => row.limits), [["requires posture:mac"], ["via tag:router"]]);
+  const markup = ruleListMarkup(rows);
+  assert.match(markup, /<span class="chip mono">requires posture:mac<\/span>/);
+  assert.match(markup, /<span class="chip mono">via tag:router<\/span>/);
+});
+
+test("the matrix marks a path that every rule limits, and no path that one rule allows with no limit", () => {
+  const limited = { action: "accept", src: ["group:ops"], dst: ["tag:db:*", "tag:web:*"], srcPosture: ["posture:mac"] };
+  const open = { action: "accept", src: ["group:ops"], dst: ["tag:web:443"] };
+  for (const acls of [[limited, open], [open, limited]]) {
+    const model = matrixModel(sectionsBody({ groups: {}, acls }));
+    const squares = model.rows.find((row) => row.source === "group:ops").squares;
+    const square = (name) => squares.find((one) => one.to === name);
+
+    assert.equal(square("tag:db").label, "group:ops to tag:db, allowed with a limit");
+    assert.equal(square("tag:web").label, "group:ops to tag:web, allowed");
+    const markup = matrixMarkup(model);
+    assert.equal(markup.match(/class="ac-square on limited"/g).length, 1, markup);
+    assert.match(markup, /A square with an outline/);
+  }
+  assert.ok(!matrixMarkup(matrixModel(sectionsBody())).includes("outline"));
+});
+
+test("the SSH access section states the posture that limits a rule", () => {
+  const ssh = [{ action: "accept", src: ["group:ops"], dst: ["tag:db"], users: ["root"], srcPosture: ["posture:mac"] }];
+
+  assert.match(visualMarkup(sectionsBody({ ssh }), "ssh"), /<span class="chip mono">requires posture:mac<\/span>/);
+});
+
+test("the auto-approvers section shows and counts each service, per FR-vadv-21", () => {
+  const sections = sectionsBody({ autoApprovers: { services: { "svc:web": ["tag:server"] } } });
+  const markup = visualMarkup(sections, "autoApprovers");
+
+  assert.match(markup, /svc:web/);
+  assert.match(markup, /tag:server/);
+  assert.match(markup, /Use Text to change the approvers of a service\./);
+  assert.ok(!markup.includes("This section holds no entry."), markup);
+});
+
+test("a refused credential and an error answer each get their own sentence", () => {
+  const refused = "the policy read failed: the request to /api/headscale/v0/policy failed with HTTP 401: Send a valid API key";
+  const state = createPolicyState({ request: async () => documentBody() });
+  state.setList(listBody());
+  state.setError("homelab", refused);
+
+  assert.match(editorMarkup(entryOf(state, "homelab")), /The control server refused the credential\./);
+  assert.equal(state.rows().find((row) => row.id === "homelab").word, "credential rejected");
+  assert.equal(state.rows().find((row) => row.id === "jbones").word, "read and write");
+
+  assert.equal(
+    readFailure("the policy read failed: the request to /api/v1/policy failed with HTTP 429: slow down").sentence,
+    "The control server answered with an error.",
+  );
 });

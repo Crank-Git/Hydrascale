@@ -101,13 +101,15 @@ type PolicyListResponse struct {
 // PolicyResponse is the JSON response for GET /api/policy/{id} and for
 // PUT /api/policy/{id}. Document holds the policy as text, because the document is
 // huJSON and the daemon parses it never. ETag carries a value for a Tailscale tailnet
-// and for a Headscale tailnet on 0.30 or later.
+// and for a Headscale tailnet on 0.30 or later. Reason states why no write is available,
+// and it is empty when WriteAvailable is true.
 type PolicyResponse struct {
 	ID             string `json:"id"`
 	Kind           string `json:"kind"`
 	Document       string `json:"document"`
 	ETag           string `json:"etag,omitempty"`
 	WriteAvailable bool   `json:"write_available"`
+	Reason         string `json:"reason,omitempty"`
 }
 
 // PolicyWriteRequest is the request body of PUT /api/policy/{id}.
@@ -124,15 +126,15 @@ type PolicyValidateRequest struct {
 }
 
 // PolicyValidateResponse is the JSON response for POST /api/policy/{id}/validate.
-// Result holds the answer of the control server verbatim, because the console shows each
-// error with its line number. See FR-policy-26.
+// Result holds the answer of a Tailscale control server verbatim, and it holds one problem
+// per line for a Headscale control server. The console shows each error with its line
+// number. See FR-policy-26.
 // TestsFailed is true when an assertion of the tests section failed, and false when the
 // control server refused the document itself. The console states a different reason for
-// each, per FR-vadv-16. A Headscale control server answers with an empty body, therefore
-// the Headscale path leaves this field false.
+// each, per FR-vadv-16.
 // Warning is true when the control server accepted the document and it stated a warning.
-// Passed is also true then, and the console keeps Push available, per FR-vadv-18. The
-// Headscale path leaves this field false for the same reason.
+// Passed is also true then, and the console keeps Push available, per FR-vadv-18. A
+// Headscale control server states no warning, therefore that path leaves this field false.
 type PolicyValidateResponse struct {
 	Passed      bool   `json:"passed"`
 	Result      string `json:"result,omitempty"`
@@ -161,7 +163,9 @@ type PolicySectionsRequest struct {
 // not resolve, per FR-vacl-18.
 //
 // An entry of a list-shaped section is the raw JSON of the document. The console sends a
-// changed entry back whole, so a field that the daemon does not name must reach it.
+// changed entry back whole, so a field that the daemon does not name must reach it. A
+// posture is raw for the same reason: it is a list of assertions, or an object that holds
+// that list beside other fields.
 //
 // SectionKeys names every top-level key that FR-model-2 resolves and the document holds,
 // in the order of sectionNames. An empty section and an absent section decode into the
@@ -169,20 +173,20 @@ type PolicySectionsRequest struct {
 // FR-vadv-11 needs that separation. It disables Push while a Headscale document holds a
 // postures key, whether or not the key holds an entry.
 type PolicySectionsResponse struct {
-	Groups        map[string][]string  `json:"groups"`
-	Hosts         map[string]string    `json:"hosts"`
-	TagOwners     map[string][]string  `json:"tagOwners"`
-	IPSets        map[string][]string  `json:"ipsets"`
-	ACLs          []json.RawMessage    `json:"acls"`
-	Grants        []json.RawMessage    `json:"grants"`
-	SSH           []json.RawMessage    `json:"ssh"`
-	AutoApprovers policy.AutoApprovers `json:"autoApprovers"`
-	NodeAttrs     []json.RawMessage    `json:"nodeAttrs"`
-	Postures      map[string][]string  `json:"postures"`
-	Tests         []json.RawMessage    `json:"tests"`
-	SSHTests      []json.RawMessage    `json:"sshTests"`
-	OpaqueKeys    []string             `json:"opaque_keys"`
-	SectionKeys   []string             `json:"section_keys"`
+	Groups        map[string][]string        `json:"groups"`
+	Hosts         map[string]string          `json:"hosts"`
+	TagOwners     map[string][]string        `json:"tagOwners"`
+	IPSets        map[string][]string        `json:"ipsets"`
+	ACLs          []json.RawMessage          `json:"acls"`
+	Grants        []json.RawMessage          `json:"grants"`
+	SSH           []json.RawMessage          `json:"ssh"`
+	AutoApprovers policy.AutoApprovers       `json:"autoApprovers"`
+	NodeAttrs     []json.RawMessage          `json:"nodeAttrs"`
+	Postures      map[string]json.RawMessage `json:"postures"`
+	Tests         []json.RawMessage          `json:"tests"`
+	SSHTests      []json.RawMessage          `json:"sshTests"`
+	OpaqueKeys    []string                   `json:"opaque_keys"`
+	SectionKeys   []string                   `json:"section_keys"`
 }
 
 // PolicySectionsEditRequest is the request body of POST /api/policy/{id}/sections/edit.

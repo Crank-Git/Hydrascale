@@ -268,6 +268,11 @@ body.rv-open .layout { padding-right:21rem; }
 </ul>
 <p>control server's validate endpoint and returns the result.</p>
 <ul>
+<li><strong>FR-policy-29</strong> — If the control server checks no document, the validate route returns
+</li>
+</ul>
+<p>HTTP 502 and the reason. Examples are a refused credential, a rate limit, and a failure of the control server. The console then states that the control server did not check the document.</p>
+<ul>
 <li><strong>FR-policy-15</strong> — The console runs validate before it offers to push.
 </li>
 </ul>
@@ -435,6 +440,7 @@ body.rv-open .layout { padding-right:21rem; }
 <tr><td>Validate failed</td><td>Each error with its line number, and push disabled.</td></tr>
 <tr><td>Push conflict</td><td>The statement that the policy changed, and the re-read action.</td></tr>
 <tr><td>Unreachable</td><td>The control server did not answer. The view names the address and the error.</td></tr>
+<tr><td>Error answer</td><td>The control server refused the credential, or it answered with an error. The view names the status and the message.</td></tr>
 </table></div>
 <h3 id="upstream-policy-behaviour-rules">Behaviour rules</h3>
 <ul>
@@ -475,10 +481,10 @@ body.rv-open .layout { padding-right:21rem; }
 </ul>
 <p>declares no control URL is <code>tailscale</code>, and every other tailnet is <code>headscale</code>.</p>
 <ul>
-<li>The write availability of a Headscale tailnet states the credential state alone. The
+<li><code>GET /api/policy</code> reaches no control server, so its write availability states the
 </li>
 </ul>
-<p>control server exposes no route that reports its policy mode, so the daemon learns the file policy mode from the answer to a write.</p>
+<p>credential state alone. Headscale 0.30 states its policy mode in the answer to a read. <code>GET /api/policy/{id}</code> then states that no write is available, and it names the policy file. Headscale 0.29 states no mode, so the daemon learns the file policy mode from the answer to a write.</p>
 <ul>
 <li>The daemon sends the tailnet name <code>-</code> to the Tailscale API. The dash names the tailnet
 </li>
@@ -519,7 +525,7 @@ body.rv-open .layout { padding-right:21rem; }
 <tr><td><code>PUT /api/headscale/v0/policy</code></td><td>Write the policy.</td><td>Reads <code>If-Match</code>. Code <code>precondition_failed</code> is HTTP 412. Code <code>policy_read_only</code> is the file policy mode. The body is <code>{"policy": "&lt;document&gt;"}</code>.</td></tr>
 <tr><td><code>PUT /api/headscale/v0/policy?dryRun=true</code></td><td>Check the policy.</td><td>Replaces <code>POST /api/v1/policy/check</code>. Stores nothing, and works in both policy modes.</td></tr>
 </table></div>
-<p>An error answer is a problem (RFC 9457) with the fields <code>code</code> and <code>detail</code>. Code <code>policy_invalid</code> adds <code>details.policyErrors</code>, and each entry holds a message and a line.</p>
+<p>An error answer is a problem (RFC 9457) with the fields <code>code</code> and <code>detail</code>. Code <code>policy_invalid</code> adds <code>details.policyErrors</code> and <code>details.failedTests</code>, and each entry holds a line. The control server limits each list, and the fields <code>policyErrorCount</code> and <code>failedTestCount</code> hold the full counts. The daemon returns one line of text for each entry, and it states how many entries the lists left out.</p>
 <h4 id="upstream-policy-the-daemon-s-own-routes">The daemon's own routes</h4>
 <div class="table-wrap"><table>
 <tr><th>Method and path</th><th>Purpose</th></tr>

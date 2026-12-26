@@ -267,7 +267,17 @@ body.rv-open .layout { padding-right:21rem; }
 </li>
 </ul>
 <p>field names <code>users</code> and <code>ports</code>. An edit keeps the field names of the entry.</p>
+<ul>
+<li><strong>FR-vacl-23</strong> — The rule list states each limit of an entry: the device postures of
+</li>
+</ul>
+<p><code>srcPosture</code>, and the routers of <code>via</code>. If every entry that allows a path carries a limit, the matrix draws the square of that path with an outline and no fill.</p>
 <h4 id="visual-acl-editor-staging-and-push">Staging and push</h4>
+<ul>
+<li><strong>FR-vacl-24</strong> — If the control server takes no write of the document, the visual editor
+</li>
+</ul>
+<p>disables each control of the open section. The section navigation stays available.</p>
 <ul>
 <li><strong>FR-vacl-13</strong> — An edit in the visual editor changes the staged document alone. It
 </li>
@@ -376,6 +386,7 @@ body.rv-open .layout { padding-right:21rem; }
 <tr><td>Populated</td><td>Every allowed path in the matrix, every rule in the list.</td></tr>
 <tr><td>Unparseable document</td><td>The Visual control is present and disabled. The parse error names its line and column.</td></tr>
 <tr><td>Staged</td><td>The staged count, the staged summary, and each staged rule marked in the rule list.</td></tr>
+<tr><td>Read-only document</td><td>Every section, with each control disabled, per FR-vacl-24.</td></tr>
 <tr><td>Unsupported section</td><td>The reason in place of the section's editor, per FR-vacl-19.</td></tr>
 <tr><td>Push in progress / failed</td><td>The same states <code>features/08-upstream-policy.md</code> already defines for Push, because Push is one action regardless of which editor staged the edit.</td></tr>
 </table></div>
