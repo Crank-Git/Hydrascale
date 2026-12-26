@@ -78,9 +78,8 @@ the exit node, each with its approver list. A "New route CIDR" field and an **Ad
 route** button sit below the list. If the document holds service approvers, the section
 lists one read-only row per service. Change a service in the Text editor.
 
-> **Known limitation:** This review found that **Add a route** does not stage a route.
-> The console shows an error and disables the Visual tab until the page reloads. Add a
-> route through the Text editor instead.
+To add a route, type its CIDR into the field and click **Add a route**. The console adds a
+row for the route. The new route has no approver, so click **Add member** in that row next.
 
 ## 4. Read the Node attributes section
 
@@ -88,9 +87,8 @@ Click **Node attributes**. The section lists one row per entry, each with a targ
 list and an attribute list. A "New entry" row, with a **Target** field, an
 **Attribute** field, and an **Add** button, sits below the list.
 
-> **Known limitation:** This review found that **Add** does not stage a node
-> attributes entry, and the console shows no error. Add a node attributes entry
-> through the Text editor instead.
+To add an entry, type a target and an attribute, then click **Add**. The console adds a row
+for the entry. It adds no row when one of the two fields is empty.
 
 ## 5. Add a posture
 

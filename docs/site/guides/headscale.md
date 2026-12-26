@@ -68,3 +68,41 @@ The namespace stays up, and the daemon manages it from that point.
   `policy.mode: "database"`. The daemon uses the API `/api/headscale/v0` on Headscale 0.30
   and later, and the API `/api/v1` on Headscale 0.29. Both use the same Headscale API key. See [Upstream policy](../concepts/upstream-policy.md#headscale)
   and [Credentials](credentials.md#a-headscale-credential).
+
+## Before you upgrade to Headscale 0.30
+
+Headscale 0.30 does not start when the stored policy holds a syntax that it no longer
+accepts. A tailnet then has no control server. Check the policy before you replace the
+server:
+
+1. Upgrade Headscale to the latest 0.29 release, and make a backup of the database.
+2. Download the 0.30 binary into another directory. Do not install it.
+3. Check the configuration and each file that it names:
+   ```bash
+   ./headscale check all /etc/headscale/config.yaml
+   ```
+4. If Headscale runs with `policy.mode: "database"`, check the stored policy also. The
+   first command uses the installed 0.29 program, and the second uses the 0.30 binary:
+   ```bash
+   headscale policy get > policy.hujson
+   ./headscale check policy policy.hujson
+   ```
+5. Correct each reported line in the policy, then upgrade.
+
+Headscale 0.30 refuses these forms:
+
+| The form | Use this |
+|---|---|
+| A port list in one entry, for example `tcp:80,443` | One entry per port: `tcp:80`, `tcp:443` |
+| An SSH rule with the destination `autogroup:member` | `autogroup:self`, a tag, or the user of the source |
+| An SSH rule with the action `check` and a tag as the source | The action `accept`, or a user as the source |
+| `user:*@example.com` in `groups` or `tagOwners` | The name of each user |
+| `via` in a grant whose destination is no IP address, for example a tag | A destination that is a prefix or a host |
+| An auto-approver route with host bits, for example `10.0.0.1/24` | `10.0.0.0/24` |
+| An empty policy | `{}`, which allows all traffic |
+
+The table holds the forms that this project measured with Headscale 0.30.0-beta.1. The
+Headscale changelog holds the complete list.
+
+A new Headscale 0.30 server uses the MagicDNS suffix `tailnet.internal`. If two of your
+control servers use the same suffix, read [DNS](../concepts/dns.md).
