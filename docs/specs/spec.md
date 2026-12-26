@@ -1054,6 +1054,7 @@ advance to `status: built`. |
 | 2026-12-26 | 1 | **Decision: the repository gains a security policy, Dependabot, and CodeQL.** The operator chose GitHub private vulnerability reporting as the only channel, and `SECURITY.md` states it. The continuous integration workflow now also runs each week, so `govulncheck` reads new advisories while no commit arrives (extends FR-fix-18). `.github/workflows/codeql.yml` analyzes the Go code, the console JavaScript, and the workflows. `.github/dependabot.yml` opens grouped version updates into `dev`. A Dependabot security update always targets `main`, so the operator changes its base to `dev`. The operator chose to put these files into `main` at the next release. New term: vulnerability. |
 | 2026-12-26 | 1 | **Correction: the Headscale version probe carries the API key.** FR-policy-22 stated that the probe carries no credential, and that Headscale 0.29 answers it with HTTP 404. Headscale 0.29 checks the key of each `/api` request before it looks for a route, so it answers HTTP 401 to a probe with no key. Version 1.9.0 therefore reads, validates, and writes no policy on Headscale 0.29. Measured with the released binaries of Headscale v0.29.9 and v0.30.0-beta.1. The test servers now check the key. |
 | 2026-12-26 | 1 | **The visual editor keeps each field of a rule, and it states the default of a document with no rule section.** An edit of an `acls` entry or an `ssh` entry dropped each field that the daemon does not name. FR-vacl-21 and FR-vacl-22 state the correct behaviour. The Empty document state claimed that nothing can reach anything, but a control server allows every path when the document holds no `acls` key and no `grants` key. FR-vacl-20 replaces that claim. The change also raises `github.com/tailscale/hujson` to the commit `8cf2fc3ee7af`, which adds parser limits. |
+| 2026-12-26 | 1 | **The policy view separates a rejected document from a failed check, and it reads the current policy syntax of both control servers.** The daemon reported each failure of the Headscale check route as a rejected document, for example a rate limit or a refused API key. FR-policy-29 states the correct behaviour. A Headscale check now also separates a failed assertion from a document error (FR-vadv-17), because both Headscale 0.29 and 0.30 state the difference. Measured with the released binaries of Headscale v0.29.9 and v0.30.0-beta.1. Headscale 0.30 states its policy mode on a read, so a document in the file policy mode is read-only from the first read (FR-vacl-24). The Postures section reads the object form that Tailscale recommends since 2026-10-08 (FR-vadv-20). The view states the limits `srcPosture` and `via` (FR-vacl-23) and the service approvers (FR-vadv-21). |
 
 ## Issue map
 
@@ -1103,6 +1104,7 @@ documentation site and the skills refresh was approved.
 | console-foundation | FR-console-1 to 47 | #141 #142 #143 #144 #145 #146 |
 | console-access-editor | FR-editor-1 to 33 | #148 #149 #150 #151 #152 |
 | upstream-policy | FR-policy-1 to 28 | #154 #155 #156 #157 #158 #159 |
+| upstream-policy | FR-policy-29 | none, version 1.9.1 |
 | docs-and-release | FR-docs-1 to 27 | #161 #162 #163 #164 #165 |
 | agent-skills | FR-skills-1 to 4 | #247 |
 | agent-skills | FR-skills-5 to 7 | #248 |
@@ -1122,7 +1124,7 @@ documentation site and the skills refresh was approved.
 | visual-acl-editor | FR-vacl-10 to 12 | #317 |
 | visual-acl-editor | FR-vacl-13 to 16 | #318 |
 | visual-acl-editor | FR-vacl-17 to 19 | #319 |
-| visual-acl-editor | FR-vacl-20 to 22 | none, version 1.9.1 |
+| visual-acl-editor | FR-vacl-20 to 24 | none, version 1.9.1 |
 | visual-policy-advanced | FR-vadv-1 to 5 | #321 |
 | visual-policy-advanced | FR-vadv-6, 7 | #322 |
 | visual-policy-advanced | FR-vadv-8, 9 | #323 |
@@ -1130,6 +1132,7 @@ documentation site and the skills refresh was approved.
 | visual-policy-advanced | FR-vadv-12 to 14 | #325 |
 | visual-policy-advanced | FR-vadv-15 to 17 | #353 |
 | visual-policy-advanced | FR-vadv-18, 19 | #389 |
+| visual-policy-advanced | FR-vadv-20, 21 | none, version 1.9.1 |
 | docs-site | FR-site-1 to 46 | #428 #429 #430 #431 #432 |
 | readme-slim | FR-readme-1 to 11 | #433 |
 | agent-skills-refresh | FR-refresh-1 to 35 | #434 #435 #436 #437 #438 |

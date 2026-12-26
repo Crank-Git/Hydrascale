@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -180,6 +181,7 @@ type fakeHeadscale struct {
 	mu          sync.Mutex
 	document    string
 	checkError  string
+	checkStatus int
 	writeError  string
 	writeCalled bool
 }
@@ -207,8 +209,8 @@ func (f *fakeHeadscale) serve(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/api/v1/policy/check":
 		if f.checkError != "" {
-			w.WriteHeader(http.StatusInternalServerError)
-			fmt.Fprintf(w, `{"code":2,"message":%q,"details":[]}`, f.checkError)
+			w.WriteHeader(cmp.Or(f.checkStatus, http.StatusBadRequest))
+			fmt.Fprintf(w, `{"code":3,"message":%q,"details":[]}`, f.checkError)
 			return
 		}
 		fmt.Fprint(w, `{}`)
@@ -605,6 +607,29 @@ func TestPolicySectionsKeepsEachFieldOfAnAclsEntryAndOfAnSshEntry(t *testing.T) 
 		if !strings.Contains(string(payload), want) {
 			t.Errorf("body %s does not hold %s", payload, want)
 		}
+	}
+}
+
+func TestPolicySectionsKeepsAnObjectPostureAndTheServiceApprovers(t *testing.T) {
+	const posture = `{"assertions":["node:os == 'macos'"],"onFailure":{"showAlerts":["warn-in-client"]}}`
+	doc, err := policy.Parse(`{"postures":{"posture:new":` + posture + `,"posture:old":["node:os == 'linux'"]},
+		"autoApprovers":{"services":{"svc:web":["tag:server"]}}}`)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+
+	sections, err := policySections(doc)
+	if err != nil {
+		t.Fatalf("policySections: %v", err)
+	}
+	if got := string(sections.Postures["posture:new"]); got != posture {
+		t.Errorf("the object posture = %s, want %s", got, posture)
+	}
+	if got := string(sections.Postures["posture:old"]); got != `["node:os == 'linux'"]` {
+		t.Errorf("the list posture = %s, want the list", got)
+	}
+	if got := sections.AutoApprovers.Services["svc:web"]; len(got) != 1 || got[0] != "tag:server" {
+		t.Errorf("the approvers of svc:web = %v, want tag:server", got)
 	}
 }
 
@@ -1220,6 +1245,46 @@ func TestPutOnePolicyRefusesAHeadscaleDocumentThatCheckRejected(t *testing.T) {
 	headscale.mu.Unlock()
 	if written {
 		t.Error("the daemon wrote the document that the check route rejected")
+	}
+}
+
+func TestValidateReturnsHTTP502AndNoRejectionWhenTheHeadscaleControlServerChecksNothing(t *testing.T) {
+	headscale := newFakeHeadscale(t, "{}")
+	headscale.mu.Lock()
+	headscale.checkError = "loading users: database is locked"
+	headscale.checkStatus = http.StatusInternalServerError
+	headscale.mu.Unlock()
+	fixture := startPolicyServer(t, "http://127.0.0.1:1",
+		[]config.Tailnet{{ID: "beta", ControlURL: headscale.server.URL}},
+		map[string]secrets.Tailnet{"beta": headscaleCredential(headscale.server.URL)})
+
+	code, payload := callAccess(t, fixture.client, http.MethodPost, "/api/policy/beta/validate", `{"document":"{}"}`)
+	if code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want %d; body %s", code, http.StatusBadGateway, payload)
+	}
+	if !strings.Contains(string(payload), "database is locked") {
+		t.Errorf("the body %s does not state the reason", payload)
+	}
+}
+
+func TestThePolicyListStatesARejectedCredentialAfterHeadscaleRefusesTheAPIKey(t *testing.T) {
+	headscale := newFakeHeadscale(t, "{}")
+	cred := headscaleCredential(headscale.server.URL)
+	cred.HeadscaleAPIKey = "TESTVALUE-another-key"
+	fixture := startPolicyServer(t, "http://127.0.0.1:1",
+		[]config.Tailnet{{ID: "beta", ControlURL: headscale.server.URL}},
+		map[string]secrets.Tailnet{"beta": cred})
+
+	code, payload := callAccess(t, fixture.client, http.MethodPost, "/api/policy/beta/validate", `{"document":"{}"}`)
+	if code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want %d; body %s", code, http.StatusBadGateway, payload)
+	}
+
+	_, payload = callAccess(t, fixture.client, http.MethodGet, "/api/policy", "")
+	var list PolicyListResponse
+	decodePolicy(t, payload, &list)
+	if len(list.Tailnets) != 1 || list.Tailnets[0].CredentialState != CredentialRejected {
+		t.Errorf("the list = %+v, want one tailnet with the state %q", list.Tailnets, CredentialRejected)
 	}
 }
 

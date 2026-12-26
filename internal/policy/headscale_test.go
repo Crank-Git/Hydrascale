@@ -108,7 +108,10 @@ func TestHeadscale_returns_a_distinct_error_for_a_control_server_with_no_policy_
 		call func(*HeadscaleClient) error
 	}{
 		{"the read", func(c *HeadscaleClient) error { _, err := c.Read(context.Background()); return err }},
-		{"the check", func(c *HeadscaleClient) error { return c.Check(context.Background(), headscaleTestDocument) }},
+		{"the check", func(c *HeadscaleClient) error {
+			_, err := c.Check(context.Background(), headscaleTestDocument)
+			return err
+		}},
 		{"the write", func(c *HeadscaleClient) error {
 			_, err := c.Write(context.Background(), headscaleTestDocument, "")
 			return err
@@ -160,7 +163,7 @@ func TestHeadscaleRead_sends_the_api_key_and_returns_the_policy_document(t *test
 func TestHeadscaleCheck_posts_the_document_to_the_check_route(t *testing.T) {
 	client, got := headscaleServer(t, http.StatusOK, `{}`)
 
-	if err := client.Check(context.Background(), headscaleTestDocument); err != nil {
+	if _, err := client.Check(context.Background(), headscaleTestDocument); err != nil {
 		t.Fatalf("Check: %v", err)
 	}
 	if got.method != http.MethodPost {
@@ -180,19 +183,63 @@ func TestHeadscaleCheck_posts_the_document_to_the_check_route(t *testing.T) {
 	}
 }
 
-func TestHeadscaleCheck_returns_the_message_of_a_document_that_the_control_server_rejects(t *testing.T) {
-	client, _ := headscaleServer(t, http.StatusInternalServerError,
-		`{"code":2,"message":"parsing policy: line 3: unknown field \"acl\"","details":[]}`)
+// The two bodies below are answers of the check route of Headscale v0.29.9 with status 400,
+// measured on 2026-12-26.
+const (
+	headscaleSyntaxBody     = `{"code":3, "message":"parsing policy: parsing HuJSON: hujson: line 3, column 1: parsing value: unexpected EOF", "details":[]}`
+	headscaleFailedTestBody = `{"code":3, "message":"test(s) failed:\n100.64.0.7 -> 100.64.0.9:80: expected ALLOWED, got DENIED\n100.64.0.7 -> 100.64.0.9:22: expected DENIED, got ALLOWED", "details":[]}`
+)
 
-	err := client.Check(context.Background(), headscaleTestDocument)
-	if err == nil {
-		t.Fatal("Check returned no error, want the message of the control server")
+func TestHeadscaleCheck_returns_the_message_of_a_document_that_the_control_server_rejects(t *testing.T) {
+	client, _ := headscaleServer(t, http.StatusBadRequest, headscaleSyntaxBody)
+
+	result, err := client.Check(context.Background(), headscaleTestDocument)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
 	}
-	if !strings.Contains(err.Error(), `line 3: unknown field "acl"`) {
-		t.Errorf("the error does not hold the message of the control server: %v", err)
+	if want := "parsing policy: parsing HuJSON: hujson: line 3, column 1: parsing value: unexpected EOF"; result.Body != want {
+		t.Errorf("Body = %q, want %q", result.Body, want)
 	}
-	if !strings.Contains(err.Error(), "/api/v1/policy/check") {
-		t.Errorf("the error does not name the endpoint: %v", err)
+	if result.Passed || result.TestsFailed {
+		t.Errorf("result = %+v, want a document error", result)
+	}
+}
+
+func TestHeadscaleCheck_states_a_failed_test_apart_from_a_document_error(t *testing.T) {
+	client, _ := headscaleServer(t, http.StatusBadRequest, headscaleFailedTestBody)
+
+	result, err := client.Check(context.Background(), headscaleTestDocument)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if result.Passed || !result.TestsFailed {
+		t.Errorf("result = %+v, want a failed test", result)
+	}
+}
+
+func TestHeadscaleCheck_returns_an_api_error_when_the_control_server_checked_nothing(t *testing.T) {
+	cases := []struct {
+		status  int
+		body    string
+		message string
+	}{
+		{http.StatusUnauthorized, "Unauthorized", "Unauthorized"},
+		{http.StatusInternalServerError, `{"code":13,"message":"loading users: database is locked","details":[]}`, "loading users: database is locked"},
+		{http.StatusBadGateway, "<html>nginx</html>", "Bad Gateway"},
+	}
+	for _, tc := range cases {
+		t.Run(http.StatusText(tc.status), func(t *testing.T) {
+			client, _ := headscaleServer(t, tc.status, tc.body)
+
+			result, err := client.Check(context.Background(), headscaleTestDocument)
+			var apiErr *APIError
+			if !errors.As(err, &apiErr) {
+				t.Fatalf("Check returned %+v and %v, want an *APIError", result, err)
+			}
+			if apiErr.StatusCode != tc.status || apiErr.Message != tc.message {
+				t.Errorf("the error holds status %d and message %q, want %d and %q", apiErr.StatusCode, apiErr.Message, tc.status, tc.message)
+			}
+		})
 	}
 }
 
@@ -270,7 +317,7 @@ func TestNoLogLineHoldsTheHeadscaleAPIKey(t *testing.T) {
 	for _, tc := range cases {
 		client, _ := headscaleServer(t, tc.status, tc.response)
 		_, readErr := client.Read(context.Background())
-		checkErr := client.Check(context.Background(), headscaleTestDocument)
+		_, checkErr := client.Check(context.Background(), headscaleTestDocument)
 		_, writeErr := client.Write(context.Background(), headscaleTestDocument, "")
 		for _, err := range []error{readErr, checkErr, writeErr} {
 			if err != nil && strings.Contains(err.Error(), headscaleTestAPIKey) {

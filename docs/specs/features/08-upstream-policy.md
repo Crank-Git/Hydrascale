@@ -81,6 +81,10 @@ rather than hiding it.
 
 - **FR-policy-14** — `POST /api/policy/{id}/validate` sends the edited document to the
   control server's validate endpoint and returns the result.
+- **FR-policy-29** — If the control server checks no document, the validate route returns
+  HTTP 502 and the reason. Examples are a refused credential, a rate limit, and a failure of
+  the control server. The console then states that the control server did not check the
+  document.
 - **FR-policy-15** — The console runs validate before it offers to push.
 
 ### Write
@@ -185,6 +189,7 @@ rather than hiding it.
 | Validate failed | Each error with its line number, and push disabled. |
 | Push conflict | The statement that the policy changed, and the re-read action. |
 | Unreachable | The control server did not answer. The view names the address and the error. |
+| Error answer | The control server refused the credential, or it answered with an error. The view names the status and the message. |
 
 ## Behaviour rules
 
@@ -203,9 +208,11 @@ rather than hiding it.
   before it writes, because **FR-policy-21** binds the daemon and not the console alone.
 - The control server kind of a tailnet comes from its control URL. A tailnet that
   declares no control URL is `tailscale`, and every other tailnet is `headscale`.
-- The write availability of a Headscale tailnet states the credential state alone. The
-  control server exposes no route that reports its policy mode, so the daemon learns the
-  file policy mode from the answer to a write.
+- `GET /api/policy` reaches no control server, so its write availability states the
+  credential state alone. Headscale 0.30 states its policy mode in the answer to a read.
+  `GET /api/policy/{id}` then states that no write is available, and it names the policy
+  file. Headscale 0.29 states no mode, so the daemon learns the file policy mode from the
+  answer to a write.
 - The daemon sends the tailnet name `-` to the Tailscale API. The dash names the tailnet
   of the access token, and the credential is per tailnet.
 
@@ -264,7 +271,10 @@ credentials of the Tailscale-compatible `/api/v2` are out of scope.
 | `PUT /api/headscale/v0/policy?dryRun=true` | Check the policy. | Replaces `POST /api/v1/policy/check`. Stores nothing, and works in both policy modes. |
 
 An error answer is a problem (RFC 9457) with the fields `code` and `detail`. Code
-`policy_invalid` adds `details.policyErrors`, and each entry holds a message and a line.
+`policy_invalid` adds `details.policyErrors` and `details.failedTests`, and each entry holds
+a line. The control server limits each list, and the fields `policyErrorCount` and
+`failedTestCount` hold the full counts. The daemon returns one line of text for each entry,
+and it states how many entries the lists left out.
 
 ### The daemon's own routes
 

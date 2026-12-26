@@ -55,6 +55,9 @@ and what a test asserts. This feature set draws those five, on the same document
 - **FR-vadv-7** — The operator adds, edits, and removes a route's approver list and the
   exit node's approver list through the row.
 
+- **FR-vadv-21** — The auto-approvers section shows one row per `services` entry with its
+  approver list, and the row is read-only.
+
 ### Node attributes
 
 - **FR-vadv-8** — The node attributes section shows one row per `nodeAttrs` entry: its
@@ -66,6 +69,10 @@ and what a test asserts. This feature set draws those five, on the same document
 
 - **FR-vadv-10** — The postures section shows one row per `postures` entry: its name
   and its expression.
+- **FR-vadv-20** — A `postures` entry is a list of assertions, or an object that holds the
+  list in the field `assertions`. The section reads both forms. An edit keeps the form of
+  the entry and each other field, for example `onFailure`. An entry of any other form is
+  read-only.
 - **FR-vadv-11** — On a control server that does not support `postures` (Headscale,
   confirmed against `docs/ref/policy.md` at tag `v0.29.3`), the section shows every
   existing entry read-only, states the reason, and disables Push while the document
@@ -85,7 +92,7 @@ and what a test asserts. This feature set draws those five, on the same document
   disabled.
 - **FR-vadv-16** — The result region states a failed test apart from a document error.
 - **FR-vadv-17** — The result region states the message of the control server for a
-  Headscale tailnet.
+  Headscale tailnet. FR-vadv-16 applies to that tailnet also.
 - **FR-vadv-18** — A warning of the control server keeps Push available.
 - **FR-vadv-19** — The result region names a warning of the control server as a warning.
 
@@ -171,14 +178,15 @@ flowchart TD
   instead, in the manner of FR-vadv-11.
 - The console reads the status of the validate answer to separate the two conditions
   (FR-vadv-16). Status 200 with the message `test(s) failed` names a failed assertion.
-  A status outside the 2xx range names a document error.
+  Status 400 names a document error. Every other status outside the 2xx range states that
+  the control server checked no document, and the result region then names no rejection.
 - A warning keeps Push available (FR-vadv-18). Status 200 with the message
   `warning(s) found` names a valid document. The write route accepts that document.
 - The result region marks a warning with the warning colour, and it states the answer of
   the control server word for word (FR-vadv-19).
-- A Headscale control server answers the check route with an empty body. That answer holds
-  no signal that separates the two conditions (FR-vadv-17). That tailnet keeps the message
-  of the control server alone.
+- A Headscale control server also separates the two conditions (FR-vadv-17). Headscale 0.29
+  starts the message of a failed assertion with `test(s) failed`. Headscale 0.30 lists each
+  failed assertion in `details.failedTests`. Neither version states a warning.
 - This rule limits the edge case "The operator pushes a policy that locks this host out"
   of `features/08-upstream-policy.md`. The daemon still does not second-guess the
   operator. The control server holds this one gate ahead of the daemon.

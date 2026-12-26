@@ -94,9 +94,14 @@ is what lets an edit in one view survive as a normal, readable change to the oth
   including a field that the visual editor does not show.
 - **FR-vacl-22** — The matrix and the rule list read an `acls` entry that states the older
   field names `users` and `ports`. An edit keeps the field names of the entry.
+- **FR-vacl-23** — The rule list states each limit of an entry: the device postures of
+  `srcPosture`, and the routers of `via`. If every entry that allows a path carries a
+  limit, the matrix draws the square of that path with an outline and no fill.
 
 ### Staging and push
 
+- **FR-vacl-24** — If the control server takes no write of the document, the visual editor
+  disables each control of the open section. The section navigation stays available.
 - **FR-vacl-13** — An edit in the visual editor changes the staged document alone. It
   reaches the control server only when the operator selects Push, per
   **FR-policy-16** of `features/08-upstream-policy.md`.
@@ -191,6 +196,7 @@ flowchart TD
 | Populated | Every allowed path in the matrix, every rule in the list. |
 | Unparseable document | The Visual control is present and disabled. The parse error names its line and column. |
 | Staged | The staged count, the staged summary, and each staged rule marked in the rule list. |
+| Read-only document | Every section, with each control disabled, per FR-vacl-24. |
 | Unsupported section | The reason in place of the section's editor, per FR-vacl-19. |
 | Push in progress / failed | The same states `features/08-upstream-policy.md` already defines for Push, because Push is one action regardless of which editor staged the edit. |
 

@@ -98,7 +98,14 @@ func (s *Server) handlePolicyRead(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// The ETag value is empty for Headscale 0.29, which serves /api/v1 alone.
-		writeJSON(w, PolicyResponse{ID: target.id, Kind: target.kind, Document: document.Text, ETag: document.ETag, WriteAvailable: true})
+		writeJSON(w, PolicyResponse{
+			ID:             target.id,
+			Kind:           target.kind,
+			Document:       document.Text,
+			ETag:           document.ETag,
+			WriteAvailable: document.ReadOnly == "",
+			Reason:         document.ReadOnly,
+		})
 		return
 	}
 
@@ -351,7 +358,7 @@ func policySections(doc *policy.Document) (PolicySectionsResponse, error) {
 		SSH:           []json.RawMessage{},
 		AutoApprovers: autoApprovers,
 		NodeAttrs:     []json.RawMessage{},
-		Postures:      map[string][]string{},
+		Postures:      map[string]json.RawMessage{},
 		Tests:         []json.RawMessage{},
 		SSHTests:      []json.RawMessage{},
 	}
@@ -622,25 +629,16 @@ func (req PolicySectionsEditRequest) validateAutoApproverExitNodeOp() error {
 }
 
 // validate returns the result of the validate route of the control server.
-// target names the tailnet and document holds the text to check.
+// target names the tailnet and document holds the text to check. validate returns an error,
+// and no result, when the control server did not check the document.
 func (s *Server) validate(ctx context.Context, target policyTarget, document string) (PolicyValidateResponse, error) {
+	var result policy.ValidateResult
+	var err error
 	if target.kind == KindHeadscale {
-		// The Headscale check route answers with an empty body and status 200 when it
-		// accepts the document, therefore the error is the whole result.
-		// CheckPolicyResponse holds no field, per .claude/rules/external-apis.md. This path
-		// holds no signal that separates a failed assertion from a document error, so it
-		// leaves TestsFailed false and the console states the message of the control
-		// server, per FR-vadv-17.
-		if err := s.headscaleClient(target).Check(ctx, document); err != nil {
-			if errors.Is(err, policy.ErrHeadscaleNoPolicyRoute) {
-				return PolicyValidateResponse{}, err
-			}
-			return PolicyValidateResponse{Passed: false, Result: err.Error()}, nil
-		}
-		return PolicyValidateResponse{Passed: true}, nil
+		result, err = s.headscaleClient(target).Check(ctx, document)
+	} else {
+		result, err = s.tailscaleClient(target).ValidatePolicy(ctx, document)
 	}
-
-	result, err := s.tailscaleClient(target).ValidatePolicy(ctx, document)
 	if err != nil {
 		return PolicyValidateResponse{}, err
 	}
@@ -740,7 +738,7 @@ func controlServerKind(cfg *config.Config, tn config.Tailnet) string {
 // policyRow returns one row of GET /api/policy for a tailnet.
 // The write availability of a Headscale tailnet states that the daemon holds the
 // credential. The daemon learns the policy mode of that control server from the answer to
-// a write, because the control server exposes no route that states the mode.
+// a read on Headscale 0.30, and from the answer to a write on Headscale 0.29.
 // rejection carries the message of the last call that the control server refused for this
 // tailnet, and it is empty when no call was refused.
 func policyRow(id, kind string, cred secrets.Tailnet, rejection string) PolicyTailnet {
