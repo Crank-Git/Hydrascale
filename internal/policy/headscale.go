@@ -92,8 +92,9 @@ func NewHeadscaleClient(address, apiKey string) *HeadscaleClient {
 // v0 reports whether the control server serves /api/headscale/v0.
 // A 0.30 server answers GET /api/headscale/v0/version with status 200 and the header
 // Headscale-Version, which the v0 OpenAPI document marks as required on every answer. A
-// 0.29 server answers 404, and that answer alone selects /api/v1. The probe sends no
-// credential, because the version route is public. Any other status, such as 401, 403, or
+// 0.29 server answers 404, and that answer alone selects /api/v1. The probe sends the API
+// key, because a 0.29 server checks the key before it looks for the route, and it answers
+// 401 to a probe with no key. Any other status, such as 401, 403, or
 // 500, hides the version, so v0 returns an error and never falls back silently. v0 returns
 // the transport error unchanged when the request does not reach the control server.
 func (c *HeadscaleClient) v0(ctx context.Context) (bool, error) {
@@ -104,6 +105,7 @@ func (c *HeadscaleClient) v0(ctx context.Context) (bool, error) {
 			return
 		}
 		req.Header.Set("Accept", "application/json")
+		req.Header.Set("Authorization", "Bearer "+c.apiKey)
 		resp, err := c.http.Do(req)
 		if err != nil {
 			c.versionErr = err

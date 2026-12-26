@@ -291,7 +291,7 @@ body.rv-open .layout { padding-right:21rem; }
 <li><strong>FR-policy-22</strong> — The daemon selects the Headscale API on each request. If
 </li>
 </ul>
-<p><code>GET /api/headscale/v0/version</code> answers status 200 with the header <code>Headscale-Version</code>, the daemon uses <code>/api/headscale/v0</code>. If the probe answers status 404, the daemon uses <code>/api/v1</code>. If the probe answers any other status or fails, the daemon returns an error and sends no policy request. The probe carries no credential.</p>
+<p><code>GET /api/headscale/v0/version</code> answers status 200 with the header <code>Headscale-Version</code>, the daemon uses <code>/api/headscale/v0</code>. If the probe answers status 404, the daemon uses <code>/api/v1</code>. If the probe answers any other status or fails, the daemon returns an error and sends no policy request. The probe carries the Headscale API key, because Headscale 0.29 checks the key before it looks for a route.</p>
 <ul>
 <li><strong>FR-policy-23</strong> — For a Headscale tailnet on Headscale 0.29, the daemon rejects a write
 </li>
@@ -514,7 +514,7 @@ body.rv-open .layout { padding-right:21rem; }
 <p>Headscale 0.30 deprecates <code>/api/v1</code>, and Headscale 0.33 removes it. Headscale 0.30 adds <code>/api/headscale/v0</code>. The daemon keeps the <code>/api/v1</code> client for Headscale 0.29 and uses <code>/api/headscale/v0</code> when the control server serves it. Authentication is the same Headscale API key as a bearer token, so the operator adds no credential. The OAuth client credentials of the Tailscale-compatible <code>/api/v2</code> are out of scope.</p>
 <div class="table-wrap"><table>
 <tr><th>Method and path</th><th>Purpose</th><th>Notes</th></tr>
-<tr><td><code>GET /api/headscale/v0/version</code></td><td>Select the API.</td><td>Answers status 200 and the header <code>Headscale-Version</code> on Headscale 0.30 and later. Headscale 0.29 answers HTTP 404.</td></tr>
+<tr><td><code>GET /api/headscale/v0/version</code></td><td>Select the API.</td><td>Answers status 200 and the header <code>Headscale-Version</code> on Headscale 0.30 and later. Headscale 0.29 answers HTTP 404 to a request that carries a valid API key, and HTTP 401 to a request that carries none.</td></tr>
 <tr><td><code>GET /api/headscale/v0/policy</code></td><td>Read the policy.</td><td>The answer carries an <code>ETag</code> header and the fields <code>policy</code>, <code>mode</code>, and <code>path</code>. An empty store is no error.</td></tr>
 <tr><td><code>PUT /api/headscale/v0/policy</code></td><td>Write the policy.</td><td>Reads <code>If-Match</code>. Code <code>precondition_failed</code> is HTTP 412. Code <code>policy_read_only</code> is the file policy mode. The body is <code>{"policy": "&lt;document&gt;"}</code>.</td></tr>
 <tr><td><code>PUT /api/headscale/v0/policy?dryRun=true</code></td><td>Check the policy.</td><td>Replaces <code>POST /api/v1/policy/check</code>. Stores nothing, and works in both policy modes.</td></tr>

@@ -147,12 +147,26 @@ export function namedSetEntries(sections, section) {
     .map((key) => [key, value[key]]);
 }
 
+/**
+ * aclField returns the field name that one acls entry uses for its sources or for its
+ * destinations. Tailscale still accepts the older names users and ports in place of src
+ * and dst, so an entry that holds the older name alone keeps it across an edit.
+ */
+function aclField(entry, name) {
+  const older = { src: "users", dst: "ports" }[name];
+  return !Array.isArray(entry[name]) && Array.isArray(entry[older]) ? older : name;
+}
+
+/** aclList returns the source list or the destination list of one acls entry, and an empty
+ *  list for an entry that states none. name is src or dst. */
+function aclList(entry, name) {
+  const value = entry && entry[aclField(entry, name)];
+  return Array.isArray(value) ? value : [];
+}
+
 /** ruleEndpoints returns the src list and the dst list of one acls or grants entry. */
 function ruleEndpoints(rule) {
-  return {
-    src: Array.isArray(rule.src) ? rule.src : [],
-    dst: Array.isArray(rule.dst) ? rule.dst : [],
-  };
+  return { src: aclList(rule, "src"), dst: aclList(rule, "dst") };
 }
 
 /**
@@ -529,9 +543,9 @@ function namedSetDiffLines(label, before, after) {
  * one changed rule and not as one added rule and one removed rule.
  */
 function ruleIdentity(entry, section) {
-  const src = [...((entry && entry.src) || [])].sort();
+  const src = [...aclList(entry, "src")].sort();
   const dst = section === "acls"
-    ? [...new Set(((entry && entry.dst) || []).map(destHost))].sort()
+    ? [...new Set(aclList(entry, "dst").map(destHost))].sort()
     : [...((entry && entry.dst) || [])].sort();
   return JSON.stringify({ src, dst });
 }
@@ -686,7 +700,7 @@ export function visualMarkup(sections, nav = "", pendingRemoval = null, baseSect
   // ssh, and #322 to #325 each replace one placeholder with a built section.
   const activeNav = nav || "rules";
   const body = activeNav === "rules"
-    ? matrixMarkup(matrixModel(sections)) + ruleListMarkup(ruleRows(sections, baseSections))
+    ? matrixMarkup(matrixModel(sections)) + ruleListMarkup(ruleRows(sections, baseSections), allowsByDefault(sections))
     : sectionBodyMarkup(activeNav, sections, pendingRemoval, kind, testsRun);
   return `<div class="pol-visual">${diffbar}${items}${opaque}${body}</div>`;
 }
@@ -1416,8 +1430,8 @@ function destHost(dst) {
 /** aclPairs returns one {src, dst} pair for every source and destination that one acls
  *  entry names, with the port removed from each destination. */
 function aclPairs(rule) {
-  const srcs = (rule && rule.src) || [];
-  const dsts = ((rule && rule.dst) || []).map(destHost);
+  const srcs = aclList(rule, "src");
+  const dsts = aclList(rule, "dst").map(destHost);
   const pairs = [];
   for (const src of srcs) {
     for (const dst of dsts) {
@@ -1479,19 +1493,43 @@ function selfReference(from, to) {
 }
 
 /**
+ * allowsByDefault tells whether the control server allows every path because the document
+ * holds no acls key and no grants key. An empty acls key denies every path instead, and
+ * both forms parse into the same empty list, so section_keys alone separates them.
+ *
+ * Tailscale: the page docs/reference/examples/acls of tailscale.com states that a policy
+ * file that omits the acls field is equivalent to the default allow all policy. Headscale:
+ * compileFilterRules of hscontrol/policy/v2/filter.go at tag v0.29.9 returns
+ * FilterAllowAll for that document.
+ */
+function allowsByDefault(sections) {
+  const keys = sections && sections.section_keys;
+  return Array.isArray(keys) && !keys.includes("acls") && !keys.includes("grants");
+}
+
+/**
+ * ALLOW_ALL_ENTRY is the acls entry that states the default of the control server. The
+ * first rule of a document ends the default, so the operator writes this entry first.
+ */
+export const ALLOW_ALL_ENTRY = { action: "accept", src: ["*"], dst: ["*:*"] };
+
+/**
  * matrixSquare returns one square of the reachability matrix.
  *
- * allowed holds the key "source destination" of every allowed path. A square that names
+ * allowed holds the key "source destination" of every allowed path, and it is null while
+ * the control server allows every path by default. A square that names
  * one identity on both axes is inert, in the manner of FR-editor-10 of
  * features/07-console-access-editor.md, because a path from one node to itself names
  * nothing to allow or to deny.
  */
 function matrixSquare(from, to, allowed) {
   const inert = selfReference(from, to);
-  const on = !inert && allowed.has(`${from} ${to}`);
+  const on = !inert && (allowed === null || allowed.has(`${from} ${to}`));
   let label = `${from} to ${to}, no rule`;
   if (inert) {
     label = `${from} to ${to}, not applicable`;
+  } else if (allowed === null) {
+    label = `${from} to ${to}, allowed by default`;
   } else if (on) {
     label = `${from} to ${to}, allowed`;
   }
@@ -1509,6 +1547,8 @@ function matrixSquare(from, to, allowed) {
  * square, so an identity that no rule references yet needs a row. The row gives the
  * operator the square that grants the first path. matrixModel carries no port, because the
  * ports live in the rule list that features/12-visual-acl-editor.md's issue #317 builds.
+ *
+ * byDefault is true while the control server allows every path by default, per FR-vacl-20.
  */
 export function matrixModel(sections) {
   const pairs = reachabilityPairs(sections);
@@ -1518,9 +1558,11 @@ export function matrixModel(sections) {
     nodeSet.add(pair.dst);
   }
   const nodes = [...nodeSet].sort();
-  const allowed = new Set(pairs.map((pair) => `${pair.src} ${pair.dst}`));
+  const byDefault = allowsByDefault(sections);
+  const allowed = byDefault ? null : new Set(pairs.map((pair) => `${pair.src} ${pair.dst}`));
   return {
     nodes,
+    byDefault,
     rows: nodes.map((source) => ({
       source,
       squares: nodes.map((destination) => matrixSquare(source, destination, allowed)),
@@ -1537,9 +1579,12 @@ export function matrixModel(sections) {
  * acls entry and every grants entry that names that path, per FR-vacl-9. Removing an
  * entry at index i shifts every later index of its own section down by one, so the plan
  * orders each section's removals from the highest index to the lowest.
+ *
+ * matrixClickPlan returns null while the control server allows every path by default,
+ * because the first rule denies every path that it does not name. See FR-vacl-20.
  */
 export function matrixClickPlan(sections, from, to) {
-  if (selfReference(from, to)) {
+  if (selfReference(from, to) || allowsByDefault(sections)) {
     return null;
   }
   const acls = (sections && sections.acls) || [];
@@ -1577,6 +1622,9 @@ export function matrixClickPlan(sections, from, to) {
  * console binds the click, the hover, the focus, and the blur handlers after it sets
  * this markup, because a handler that a string carries never runs. The wrapper `.ac-mtx-wrap`
  * carries the horizontal scroll, so a wide matrix stays inside its own card.
+ *
+ * While the control server allows every path by default, no square takes a click, and the
+ * region offers the action that writes the default as a rule, per FR-vacl-20.
  */
 export function matrixMarkup(model) {
   const columns = model.nodes.map((node) => `<th class="col" scope="col">${esc(node)}</th>`).join("");
@@ -1585,8 +1633,9 @@ export function matrixMarkup(model) {
       const cells = row.squares
         .map((square) => {
           const className = square.inert ? "ac-square inert" : square.allowed ? "ac-square on" : "ac-square";
-          const disabled = square.inert ? " disabled" : "";
-          const data = square.inert ? "" : ` data-from="${esc(square.from)}" data-to="${esc(square.to)}"`;
+          const fixed = square.inert || model.byDefault;
+          const disabled = fixed ? " disabled" : "";
+          const data = fixed ? "" : ` data-from="${esc(square.from)}" data-to="${esc(square.to)}"`;
           return `<td><button type="button" class="${className}" aria-label="${esc(square.label)}"${disabled}${data}></button></td>`;
         })
         .join("");
@@ -1596,7 +1645,11 @@ export function matrixMarkup(model) {
   return (
     `<div class="card ac-matrix">` +
     `<span class="label">Reachability</span>` +
-    `<p class="note">A filled square means that an acls entry or a grants entry allows the path. The ports live in the rule list.</p>` +
+    (model.byDefault
+      ? `<p class="note">This document holds no acls section and no grants section, so the control server allows every path. ` +
+        `The first rule ends that default, and the control server then denies each path that no rule names.</p>` +
+        `<button type="button" class="btn" data-act="write-allow-all">Write the default as a rule</button>`
+      : `<p class="note">A filled square means that an acls entry or a grants entry allows the path. The ports live in the rule list.</p>`) +
     `<div class="ac-mtx-wrap"><table class="ac-mtx"><thead><tr><th></th>${columns}</tr></thead><tbody>${rows}</tbody></table></div>` +
     `</div>`
   );
@@ -1685,7 +1738,7 @@ function destHostPort(dst) {
 function aclPortsOf(entry) {
   const proto = (entry && entry.proto) || "";
   const ports = new Set();
-  for (const dst of (entry && entry.dst) || []) {
+  for (const dst of aclList(entry, "dst")) {
     ports.add(destHostPort(dst).port);
   }
   if (ports.size === 0 || ports.has("*")) {
@@ -1767,6 +1820,9 @@ export function renameGrantCapability(entry, oldName, newName) {
  * The words all ports name both an absent ip field and the wildcard, and Tailscale states
  * no meaning for an absent ip field, so a rewrite of one form into the other changes the
  * document for no gain.
+ *
+ * An acls entry carries its ports inside its destinations. An entry that states no
+ * destination therefore takes no port, and ruleEntryWithPorts returns it unchanged.
  */
 export function ruleEntryWithPorts(row, ports) {
   if (row.section === "grants") {
@@ -1780,9 +1836,13 @@ export function ruleEntryWithPorts(row, ports) {
     }
     return next;
   }
-  const hosts = [...new Set((row.entry.dst || []).map((dst) => destHostPort(dst).host))];
+  const field = aclField(row.entry, "dst");
+  const hosts = [...new Set(aclList(row.entry, "dst").map((dst) => destHostPort(dst).host))];
+  if (hosts.length === 0) {
+    return row.entry;
+  }
   if (ports.length === 0) {
-    const next = { ...row.entry, dst: hosts.map((host) => `${host}:*`) };
+    const next = { ...row.entry, [field]: hosts.map((host) => `${host}:*`) };
     delete next.proto;
     return next;
   }
@@ -1790,7 +1850,7 @@ export function ruleEntryWithPorts(row, ports) {
   const proto = protocols.size === 1 ? [...protocols][0] : "";
   const bare = ports.map((port) => port.split("/").slice(1).join("/"));
   const dst = hosts.flatMap((host) => bare.map((port) => `${host}:${port}`));
-  const next = { ...row.entry, dst };
+  const next = { ...row.entry, [field]: dst };
   if (proto) {
     next.proto = proto;
   } else {
@@ -1816,12 +1876,12 @@ function entryStaged(baseList, entry) {
  * match there.
  */
 function aclRow(entry, index, baseList) {
-  const hosts = [...new Set((entry.dst || []).map((dst) => destHostPort(dst).host))];
+  const hosts = [...new Set(aclList(entry, "dst").map((dst) => destHostPort(dst).host))];
   const ports = aclPortsOf(entry);
   return {
     section: "acls",
     index,
-    from: (entry.src || []).join(", "),
+    from: aclList(entry, "src").join(", "),
     to: hosts.join(", "),
     ports,
     allPorts: ports.length === 0,
@@ -1920,10 +1980,14 @@ function ruleRowMarkup(row) {
 /**
  * ruleListMarkup returns the rule list region: one row per acls entry and per grants
  * entry, per FR-vacl-10. Denial is the absence of a row, so no row exists for a path no
- * entry allows.
+ * entry allows. byDefault is true while the control server allows every path by default,
+ * per FR-vacl-20.
  */
-export function ruleListMarkup(rows) {
+export function ruleListMarkup(rows, byDefault = false) {
   const note = `<p class="note">One row per acls entry and per grants entry. The port field takes a list that the comma separates, in the form tcp/22, udp/1-1024.</p>`;
+  if (byDefault) {
+    return `<div class="card ac-rules"><span class="label">Rules</span><p class="note">No rule exists, and the control server allows every path.</p></div>`;
+  }
   if (rows.length === 0) {
     return `<div class="card ac-rules"><span class="label">Rules</span>${note}<p class="note">No acls entry and no grants entry exist. Click a square of the matrix to stage one.</p></div>`;
   }
@@ -3430,9 +3494,14 @@ function bindApproverList(holder, current, replace) {
  * The square is a button, so the pointer and the keyboard both reach it. Hovering or
  * focusing a square marks its row label and its column label alone, per FR-vacl-7, and
  * a click stages the add or the remove that matrixClickPlan names. An inert square carries
- * no data-from attribute, so bindMatrix wires it to no handler.
+ * no data-from attribute, so bindMatrix wires it to no handler. bindMatrix also wires the
+ * action that writes the default of the control server as a rule, per FR-vacl-20.
  */
 function bindMatrix(holder, id) {
+  const allowAll = holder.querySelector('[data-act="write-allow-all"]');
+  if (allowAll) {
+    allowAll.addEventListener("click", () => runAction(state.stageListAdd(id, "acls", ALLOW_ALL_ENTRY)));
+  }
   const table = holder.querySelector(".ac-mtx");
   if (!table) {
     return;

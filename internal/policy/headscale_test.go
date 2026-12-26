@@ -35,8 +35,14 @@ func headscaleServer(t *testing.T, status int, response string) (*HeadscaleClien
 	t.Helper()
 	var got headscaleRequest
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// A Headscale 0.29 server holds no v0 route, so it answers the version probe with 404.
+		// A Headscale 0.29 server checks the API key of every /api request before it looks
+		// for a route. It holds no v0 route, so it answers the version probe with 404 only
+		// when the probe carries the key. Measured on Headscale v0.29.9 on 2026-12-26.
 		if r.URL.Path == "/api/headscale/v0/version" {
+			if r.Header.Get("Authorization") != "Bearer "+headscaleTestAPIKey {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}

@@ -48,6 +48,7 @@ import {
   resultMarkup,
   resultModel,
   ruleEntryWithPorts,
+  sshEntryWithField,
   ruleListMarkup,
   ruleRows,
   toggleMarkup,
@@ -129,10 +130,12 @@ function sectionsBody(overrides = {}) {
   };
   // The server names every section key that the document holds, per FR-vadv-11. This
   // helper derives that list from the sections it answers, because a section that holds
-  // an entry certainly holds its key. A test that needs an empty key present, or an
-  // absent key, passes section_keys itself.
+  // an entry certainly holds its key. A test that passes an empty acls list or an empty
+  // grants list states an empty key, which denies every path. A test that needs another
+  // empty key present, or an absent key, passes section_keys itself.
   if (!overrides.section_keys) {
-    body.section_keys = SECTION_NAMES.filter((name) => sectionHoldsEntry(body[name]));
+    const stated = (name) => (name === "acls" || name === "grants") && name in overrides;
+    body.section_keys = SECTION_NAMES.filter((name) => sectionHoldsEntry(body[name]) || stated(name));
   }
   return body;
 }
@@ -2587,6 +2590,55 @@ test("the matrix keeps the wildcard square when it also draws an identity that n
   assert.equal(squareAt(model, "group:new", "group:new").inert, true);
 });
 
+/** allowAllSections is the answer for a document that holds no acls key and no grants key.
+ *  A Tailscale control server and a Headscale control server both allow every path then. */
+function allowAllSections() {
+  return sectionsBody({ groups: {}, tagOwners: { "tag:a": [], "tag:b": [] }, acls: [], grants: [], section_keys: ["tagOwners"] });
+}
+
+test("the matrix shows every path as allowed when the document holds no acls key and no grants key", () => {
+  const model = matrixModel(allowAllSections());
+
+  assert.equal(squareAt(model, "tag:a", "tag:b").allowed, true);
+  assert.equal(squareAt(model, "tag:a", "tag:b").label, "tag:a to tag:b, allowed by default");
+  assert.equal(squareAt(model, "tag:a", "tag:a").inert, true);
+});
+
+test("a click stages no single rule while the control server allows every path by default", () => {
+  assert.equal(matrixClickPlan(allowAllSections(), "tag:a", "tag:b"), null);
+
+  const markup = matrixMarkup(matrixModel(allowAllSections()));
+
+  assert.ok(!markup.includes("data-from"), markup);
+  assert.match(markup, /holds no acls section and no grants section/);
+  assert.match(markup, /data-act="write-allow-all"/);
+});
+
+test("the matrix states no default when the document holds an empty acls key", () => {
+  const model = matrixModel(sectionsBody({ groups: {}, tagOwners: { "tag:a": [], "tag:b": [] }, acls: [], section_keys: ["tagOwners", "acls"] }));
+
+  assert.equal(squareAt(model, "tag:a", "tag:b").allowed, false);
+  assert.ok(!matrixMarkup(model).includes("write-allow-all"));
+});
+
+test("the rule list states the default when the document holds no acls key and no grants key", () => {
+  const markup = visualMarkup(allowAllSections());
+
+  assert.ok(!markup.includes("Click a square of the matrix to stage one"), markup);
+  assert.match(markup, /the control server allows every path/);
+});
+
+test("the matrix and the rule list read an acls entry that states users and ports", () => {
+  const entry = { action: "accept", users: ["tag:a"], ports: ["tag:b:443"] };
+  const sections = sectionsBody({ groups: {}, acls: [entry] });
+
+  assert.equal(squareAt(matrixModel(sections), "tag:a", "tag:b").allowed, true);
+  const [row] = ruleRows(sections);
+  assert.equal(row.from, "tag:a");
+  assert.equal(row.to, "tag:b");
+  assert.deepEqual(row.ports, ["443"]);
+});
+
 test("the route of the sections edit action encodes the identifier", () => {
   assert.equal(policySectionsEditRoute("jbones"), "/api/policy/jbones/sections/edit");
   assert.equal(policySectionsEditRoute("lab hs/1"), "/api/policy/lab%20hs%2F1/sections/edit");
@@ -2928,6 +2980,30 @@ test("ruleEntryWithPorts replaces the wildcard ip of a grants entry with the por
   const next = ruleEntryWithPorts(row, ["tcp/22"]);
 
   assert.deepEqual(next, { src: ["a"], dst: ["b"], ip: ["tcp:22"] });
+});
+
+test("ruleEntryWithPorts keeps the field names of an acls entry that states users and ports", () => {
+  const entry = { action: "accept", users: ["tag:a"], ports: ["tag:b:*"], "#note": "kept" };
+  const [row] = ruleRows(sectionsBody({ acls: [entry] }));
+
+  assert.deepEqual(ruleEntryWithPorts(row, ["tcp/443"]), {
+    action: "accept", users: ["tag:a"], ports: ["tag:b:443"], "#note": "kept", proto: "tcp",
+  });
+});
+
+test("ruleEntryWithPorts changes no acls entry that states no destination", () => {
+  const entry = { action: "accept", src: ["tag:a"] };
+  const [row] = ruleRows(sectionsBody({ acls: [entry] }));
+
+  assert.deepEqual(ruleEntryWithPorts(row, ["tcp/443"]), entry);
+});
+
+test("sshEntryWithField keeps a field that the console does not show", () => {
+  const entry = { action: "accept", src: ["group:ops"], dst: ["tag:db"], users: ["root"], recorder: ["tag:recorder"], enforceRecorder: true };
+
+  const next = sshEntryWithField(entry, "users", ["autogroup:nonroot"]);
+
+  assert.deepEqual(next, { ...entry, users: ["autogroup:nonroot"] });
 });
 
 test("ruleEntryWithPorts replaces an acls entry's dst ports and its proto", () => {

@@ -197,6 +197,12 @@ func (f *fakeHeadscale) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
+	// Headscale 0.29 checks the API key of every /api request before it looks for a route,
+	// so a request with no key answers 401 and never 404.
+	if r.Header.Get("Authorization") != "Bearer "+testAPIKey {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
 
 	switch r.URL.Path {
 	case "/api/v1/policy/check":
@@ -571,6 +577,43 @@ func TestPolicySectionsAnAbsentSectionReturnsAnEmptyListNotNull(t *testing.T) {
 		if !strings.Contains(string(payload), want) {
 			t.Errorf("body %s does not hold %s", payload, want)
 		}
+	}
+}
+
+// The console sends the whole entry back when the operator changes one field, so the
+// response holds each field of the entry, including a field that the daemon does not name.
+func TestPolicySectionsKeepsEachFieldOfAnAclsEntryAndOfAnSshEntry(t *testing.T) {
+	fixture := startPolicyServer(t, "http://127.0.0.1:1", []config.Tailnet{{ID: "alpha"}}, nil)
+
+	document := `{
+  "acls": [{"action": "accept", "users": ["group:ops"], "ports": ["tag:db:5432"], "#note": "kept"}],
+  "ssh": [{"action": "accept", "src": ["group:ops"], "dst": ["tag:db"], "users": ["root"], "recorder": ["tag:recorder"], "enforceRecorder": true}],
+}
+`
+	req, err := json.Marshal(map[string]string{"document": document})
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	code, payload := callAccess(t, fixture.client, http.MethodPost, "/api/policy/alpha/sections", string(req))
+	if code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body %s", code, http.StatusOK, payload)
+	}
+	for _, want := range []string{
+		`"acls":[{"action":"accept","users":["group:ops"],"ports":["tag:db:5432"],"#note":"kept"}]`,
+		`"recorder":["tag:recorder"],"enforceRecorder":true`,
+	} {
+		if !strings.Contains(string(payload), want) {
+			t.Errorf("body %s does not hold %s", payload, want)
+		}
+	}
+}
+
+func TestPolicySectionsRejectsAnAclsEntryWhoseSourceIsNotAList(t *testing.T) {
+	fixture := startPolicyServer(t, "http://127.0.0.1:1", []config.Tailnet{{ID: "alpha"}}, nil)
+
+	code, payload := callAccess(t, fixture.client, http.MethodPost, "/api/policy/alpha/sections", `{"document":"{\"acls\": [{\"src\": 7}]}"}`)
+	if code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d; body %s", code, http.StatusBadRequest, payload)
 	}
 }
 

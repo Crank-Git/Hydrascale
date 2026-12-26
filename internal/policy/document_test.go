@@ -941,3 +941,11 @@ func TestAnUnmodelledKeyRoundTripsUnchangedThroughAnEditAndSerialize(t *testing.
 		t.Fatalf("Bytes: got %q, want the unmodelled key randomizeClientPort unchanged", got)
 	}
 }
+
+func TestParse_returns_an_error_for_a_document_that_exceeds_the_depth_limit(t *testing.T) {
+	const depth = 2000
+	text := `{"acls": ` + strings.Repeat("[", depth) + strings.Repeat("]", depth) + `}`
+	if _, err := Parse(text); err == nil {
+		t.Fatal("Parse returned no error, want an error that names the depth limit")
+	}
+}

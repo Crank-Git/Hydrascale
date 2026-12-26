@@ -37,7 +37,7 @@ OAuth client.
 | `POST /oauth/token` | Returns an access token from the client credentials. Retrieved 2026-08-05. |
 | `GET /tailnet/{tailnet}/acl` | Returns `application/json` or `application/hujson`. The response carries an `ETag` header. The scope `policy_file:read` covers it. |
 | `POST /tailnet/{tailnet}/acl` | Accepts `application/json` or `application/hujson`. The optional `If-Match` header carries the `ETag` value from the read. A mismatch returns HTTP 412. The scope `policy_file` covers it. |
-| `POST /tailnet/{tailnet}/acl/validate` | Validates and tests a document. The schema names `application/json` for the request body of this endpoint alone. The scope `policy_file:read` covers it. |
+| `POST /tailnet/{tailnet}/acl/validate` | Validates and tests a document. The schema names `application/json` and `application/hujson` for the request body. Retrieved 2026-12-26. The scope `policy_file:read` covers it. |
 | `POST /tailnet/{tailnet}/acl/preview` | Previews rule matches. Version 1.0 does not use it. |
 
 **Confirmed 2026-08-05:** the OAuth scope that a policy write needs is `policy_file`.
@@ -69,7 +69,7 @@ Headscale exposes its gRPC service over a grpc-gateway REST bridge, so this proj
 | `GET /api/v1/policy` | Works in both policy modes. |
 | `PUT /api/v1/policy` | Succeeds only when the control server runs `policy.mode: "database"`. `hscontrol/types/config.go:54` at tag `v0.29.3` declares the value. |
 | `POST /api/v1/policy/check` | Checks a document for errors. Used as the validate step. |
-| `GET /api/headscale/v0/version` | Public route of Headscale 0.30 and later. It answers 200 with the header `Headscale-Version`. Headscale 0.29 answers 404. The daemon probes it to select the API. |
+| `GET /api/headscale/v0/version` | Public route of Headscale 0.30 and later. It answers 200 with the header `Headscale-Version`. Headscale 0.29 answers 404 to a request with a valid API key, and 401 to a request with none, because it checks the key before the route. Measured on v0.29.9 and v0.30.0-beta.1 on 2026-12-26. The daemon probes it to select the API. |
 | `GET /api/headscale/v0/policy` | Returns the policy and an `ETag` header. Headscale 0.30 adds it, and 0.30 deprecates `/api/v1`. |
 | `PUT /api/headscale/v0/policy` | Writes the policy. The `If-Match` header carries the ETag value, and a mismatch returns HTTP 412. `?dryRun=true` validates and stores nothing. |
 
