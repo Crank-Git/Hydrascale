@@ -957,19 +957,6 @@ func (m model) renderDetailLines(id string) []string {
 		}
 	}
 
-	// Routes (from actual state)
-	routesStr := dimStyle.Render("none")
-	if m.status != nil {
-		if actual, ok := m.status.Actual[id]; ok && actual != nil && len(actual.Routes) > 0 {
-			parts := make([]string, len(actual.Routes))
-			for i, r := range actual.Routes {
-				parts[i] = r.Network
-			}
-			joined := strings.Join(parts, ", ")
-			routesStr = truncate(joined, 40)
-		}
-	}
-
 	// Host access (from desired config)
 	hostStr := dimStyle.Render("off")
 	if m.status != nil {
@@ -989,7 +976,6 @@ func (m model) renderDetailLines(id string) []string {
 		pfx + dimStyle.Render("IP:      ") + ipStr,
 		pfx + dimStyle.Render("Peers:   ") + peersStr,
 		pfx + dimStyle.Render("Exit:    ") + exitStr,
-		pfx + dimStyle.Render("Routes:  ") + routesStr,
 		pfx + dimStyle.Render("Access:  ") + "host-access " + hostStr,
 		pfx + dimStyle.Render("Updated: ") + updatedStr,
 	}

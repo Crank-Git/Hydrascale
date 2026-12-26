@@ -73,7 +73,7 @@ func writeHostFile(t *testing.T, content string) string {
 func TestDNSEndpoint_returns_the_checksum_and_the_protected_state_of_each_namespace(t *testing.T) {
 	hostPath := writeHostFile(t, "nameserver 127.0.0.53\n")
 	cfgPath := writeTestConfig(t, "jbones", "corp")
-	r := reconciler.New(cfgPath, newMockNS(), newMockDaemon(), &mockRouting{}, time.Second, nil, "10.200.0.0/16")
+	r := reconciler.New(cfgPath, newMockNS(), newMockDaemon(), time.Second, nil, "10.200.0.0/16")
 	r.SetHostFileMonitor(dns.NewHostFileMonitor(hostPath))
 
 	if err := r.Reconcile(); err != nil {
@@ -142,7 +142,7 @@ func TestDNSEndpoint_returns_the_split_dns_of_each_tailnet(t *testing.T) {
 	cfgPath := writeTestConfig(t, "alpha", "beta")
 	ha := hostaccess.NewManager("hosts", filepath.Join(t.TempDir(), "hosts"), "10.200.0.0/16", 0)
 	ha.Runner = silentRunner{}
-	r := reconciler.New(cfgPath, newMockNS(), newMockDaemon(), &mockRouting{}, time.Second, ha, "10.200.0.0/16")
+	r := reconciler.New(cfgPath, newMockNS(), newMockDaemon(), time.Second, ha, "10.200.0.0/16")
 
 	ha.Sync("alpha", &daemon.TailscaleStatus{SplitDNSRoutes: []string{"acme.example.com"}},
 		"10.200.0.2", "vh001", "10.200.0.1", "ns-alpha")
@@ -178,7 +178,7 @@ func TestDNSEndpoint_reports_protected_false_and_the_error_of_a_failed_overlay_m
 	cfgPath := writeTestConfig(t, "jbones", "corp")
 	dm := newMockDaemon()
 	dm.unprotected["corp"] = daemon.UnprotectedRecord{Reason: reason}
-	r := reconciler.New(cfgPath, newMockNS(), dm, &mockRouting{}, time.Second, nil, "10.200.0.0/16")
+	r := reconciler.New(cfgPath, newMockNS(), dm, time.Second, nil, "10.200.0.0/16")
 	r.SetHostFileMonitor(dns.NewHostFileMonitor(hostPath))
 
 	if err := r.Reconcile(); err != nil {

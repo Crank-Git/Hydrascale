@@ -518,6 +518,10 @@ This section declares the export of the split DNS domains.
   returns after it was gone reports again.
 - **FR-split-9.** The console shows the split DNS domains of each tailnet in the DNS
   view, and each conflict as a critical alert that names both tailnets.
+- **FR-split-10.** One MagicDNS suffix is held by one tailnet. The first tailnet in the
+  sorted order of the identifiers keeps a suffix that two tailnets hold. The daemon
+  registers the suffix for that tailnet alone, and it records the conflict for the other
+  tailnet as FR-split-8 and FR-split-9 state. The alias zone of the other tailnet stays.
 
 The requirements of this section are not yet bound to an issue, so the issue map counts
 them not.
@@ -1055,6 +1059,9 @@ advance to `status: built`. |
 | 2026-12-26 | 1 | **Correction: the Headscale version probe carries the API key.** FR-policy-22 stated that the probe carries no credential, and that Headscale 0.29 answers it with HTTP 404. Headscale 0.29 checks the key of each `/api` request before it looks for a route, so it answers HTTP 401 to a probe with no key. Version 1.9.0 therefore reads, validates, and writes no policy on Headscale 0.29. Measured with the released binaries of Headscale v0.29.9 and v0.30.0-beta.1. The test servers now check the key. |
 | 2026-12-26 | 1 | **The visual editor keeps each field of a rule, and it states the default of a document with no rule section.** An edit of an `acls` entry or an `ssh` entry dropped each field that the daemon does not name. FR-vacl-21 and FR-vacl-22 state the correct behaviour. The Empty document state claimed that nothing can reach anything, but a control server allows every path when the document holds no `acls` key and no `grants` key. FR-vacl-20 replaces that claim. The change also raises `github.com/tailscale/hujson` to the commit `8cf2fc3ee7af`, which adds parser limits. |
 | 2026-12-26 | 1 | **The policy view separates a rejected document from a failed check, and it reads the current policy syntax of both control servers.** The daemon reported each failure of the Headscale check route as a rejected document, for example a rate limit or a refused API key. FR-policy-29 states the correct behaviour. A Headscale check now also separates a failed assertion from a document error (FR-vadv-17), because both Headscale 0.29 and 0.30 state the difference. Measured with the released binaries of Headscale v0.29.9 and v0.30.0-beta.1. Headscale 0.30 states its policy mode on a read, so a document in the file policy mode is read-only from the first read (FR-vacl-24). The Postures section reads the object form that Tailscale recommends since 2026-10-08 (FR-vadv-20). The view states the limits `srcPosture` and `via` (FR-vacl-23) and the service approvers (FR-vadv-21). |
+| 2026-12-26 | 1 | **Two tailnets with one MagicDNS suffix are a stated conflict.** Headscale 0.30 gives every new control server the suffix `tailnet.internal`. The DNS forwarder sent each query of a shared suffix to the last tailnet in sorted order, and `systemd-resolved` held the suffix on both links, with no event. FR-split-10 states one owner and one conflict event. |
+| 2026-12-26 | 1 | **Removal: the daemon no longer syncs the routes of a namespace.** The package `internal/routing` read a field `Routes` of `tailscale status --json` that Tailscale does not write, so its list was always empty, and each tick deleted every route that an operator added to the main table of a namespace. `tailscaled` writes its own routes into the table 52. The change removes the package, the action `sync_routes`, and the row `Routes` of the terminal interface. A read of both namespaces of the test host confirms the split between the two tables. |
+| 2026-12-26 | 1 | **The check of the chain `ts-input` reads its rules (extends FR-nft-73).** Tailscale 1.98 and later reads the node attribute `disable-linux-cgnat-drop-rule`. `tailscaled` then keeps the jump to `ts-input` and writes no drop rule, and the daemon refused a host that drops nothing. The daemon now refuses only when the chain holds a drop rule, and the message names the attribute as a third remedy. |
 
 ## Issue map
 

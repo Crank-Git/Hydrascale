@@ -93,7 +93,7 @@ func TestAFailedProbeReportsUnreachableWhileHealthyStillReportsThatTheProcessRun
 	dm := newMockDaemon()
 	dm.healthy["havoc"] = true
 
-	r := newTestReconciler(cfgPath, ns, dm, newMockRouting())
+	r := newTestReconciler(cfgPath, ns, dm)
 	prober := newMockProber()
 	prober.results["ns-havoc"] = reach.Result{
 		State:     reach.StateUnreachable,
@@ -126,7 +126,7 @@ func TestASuccessfulProbeAndAFailedProbeGiveDifferentValues(t *testing.T) {
 	dm.healthy["havoc"] = true
 	dm.healthy["jbones"] = true
 
-	r := newTestReconciler(cfgPath, ns, dm, newMockRouting())
+	r := newTestReconciler(cfgPath, ns, dm)
 	prober := newMockProber()
 	prober.results["ns-havoc"] = reach.Result{State: reach.StateReachable, Target: "192.168.1.1", CheckedAt: time.Now()}
 	prober.results["ns-jbones"] = reach.Result{State: reach.StateUnreachable, Target: "192.168.1.1", CheckedAt: time.Now(), Detail: "100% packet loss"}
@@ -153,7 +153,7 @@ func TestTheProbeTimeoutKeepsTheReconcilerTickInsideOneSecond(t *testing.T) {
 		dm.healthy[id] = true
 	}
 
-	r := newTestReconciler(cfgPath, ns, dm, newMockRouting())
+	r := newTestReconciler(cfgPath, ns, dm)
 	prober := newMockProber()
 	prober.block = true // no namespace answers, therefore every probe runs to its deadline
 	r.SetProber(prober)
@@ -197,7 +197,7 @@ func TestATailnetThatTheOperatorStoppedReportsNotProbed(t *testing.T) {
 	dm.healthy["havoc"] = true
 	dm.healthy["jbones"] = true
 
-	r := newTestReconciler(cfgPath, ns, dm, newMockRouting())
+	r := newTestReconciler(cfgPath, ns, dm)
 	prober := newMockProber()
 	prober.results["ns-jbones"] = reach.Result{State: reach.StateUnreachable, Target: "192.168.1.1", CheckedAt: time.Now()}
 	r.SetProber(prober)
@@ -230,7 +230,7 @@ func TestANamespaceWithNoMeasurementYetReportsNotProbed(t *testing.T) {
 	dm := newMockDaemon()
 	dm.healthy["havoc"] = true
 
-	r := newTestReconciler(cfgPath, ns, dm, newMockRouting())
+	r := newTestReconciler(cfgPath, ns, dm)
 
 	actual, err := r.ActualState()
 	if err != nil {

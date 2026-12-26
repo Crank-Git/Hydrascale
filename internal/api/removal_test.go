@@ -41,7 +41,7 @@ type wireDetail struct {
 // holds, so that a test states the tailscale status that the routes read.
 func reconcilerWithDaemon(cfgPath string) (*reconciler.Reconciler, *mockDaemon) {
 	dm := newMockDaemon()
-	return reconciler.New(cfgPath, newMockNS(), dm, &mockRouting{}, 1*time.Second, nil, "10.200.0.0/16"), dm
+	return reconciler.New(cfgPath, newMockNS(), dm, 1*time.Second, nil, "10.200.0.0/16"), dm
 }
 
 func TestTheRemovalPlanRouteNamesEveryCommandThatTheRemovalRuns(t *testing.T) {
@@ -419,7 +419,7 @@ func TestTailnetRemoveRecordsAnErrorEventAndStillRemovesTheNamespaceWhenTheSecre
 	}
 	ns := newMockNS()
 	ns.namespaces[ns.GetName("alpha")] = true
-	rec := reconciler.New(cfgPath, ns, newMockDaemon(), &mockRouting{}, 1*time.Second, nil, "10.200.0.0/16")
+	rec := reconciler.New(cfgPath, ns, newMockDaemon(), 1*time.Second, nil, "10.200.0.0/16")
 	_, client, cleanup := startTestServer(t, rec)
 	defer cleanup()
 

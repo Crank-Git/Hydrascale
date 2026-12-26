@@ -26,7 +26,6 @@ import (
 	"hydrascale/internal/hostaccess"
 	"hydrascale/internal/namespaces"
 	"hydrascale/internal/reach"
-	"hydrascale/internal/routing"
 	"hydrascale/internal/tsversion"
 )
 
@@ -38,7 +37,6 @@ const (
 	ActionDeleteNS           ActionType = "delete_namespace"
 	ActionStartDaemon        ActionType = "start_daemon"
 	ActionStopDaemon         ActionType = "stop_daemon"
-	ActionSyncRoutes         ActionType = "sync_routes"
 	ActionSyncHostAccess     ActionType = "sync_host_access"
 	ActionTeardownHostAccess ActionType = "teardown_host_access"
 	ActionAuthDaemon         ActionType = "auth_daemon"
@@ -62,7 +60,8 @@ func (a Action) String() string {
 }
 
 // IsPeriodicSync reports whether the reconciler emits this action on every cycle of a
-// healthy tailnet, rather than for a difference between the desired state and the host.
+// healthy tailnet with host access, rather than for a difference between the desired state
+// and the host.
 //
 // Such an action holds its own comparison and writes only what the host lacks, therefore
 // it changes nothing on a host that already matches. `hydrascale diff` states what would
@@ -72,7 +71,7 @@ func (a Action) String() string {
 // A new action that the reconciler emits on every cycle belongs in this list, so that
 // `hydrascale diff` keeps its meaning.
 func (t ActionType) IsPeriodicSync() bool {
-	return t == ActionSyncRoutes || t == ActionSyncHostAccess
+	return t == ActionSyncHostAccess
 }
 
 // ErrTailnetNotFound is returned by GetTailscaleStatus when the tailnet ID is not in config.
@@ -93,7 +92,6 @@ type TailnetState struct {
 	// healthy, not authenticated, starting, or stopped. It is empty when tailscaled
 	// does not answer.
 	Health string
-	Routes []routing.Route
 	// MeasuredReachability holds the last measurement that the daemon made of the
 	// reachability of the namespace. DaemonHealthy states that the tailscaled process
 	// runs; this field states what one packet did. The two answer different questions,
@@ -125,7 +123,6 @@ type Reconciler struct {
 	configPath  string
 	ns          namespaces.Manager
 	dm          daemon.Manager
-	rt          routing.Manager
 	ha          *hostaccess.Manager
 	interval    time.Duration
 	infraSubnet string
@@ -399,7 +396,7 @@ func (r *Reconciler) SetChainWriter(w ChainWriter) {
 //
 // An Option changes one setting. The daemon passes WithFirewallBackend from the key
 // firewall_backend, and a test that passes no Option gets the iptables backend.
-func New(configPath string, ns namespaces.Manager, dm daemon.Manager, rt routing.Manager, interval time.Duration, ha *hostaccess.Manager, infraSubnet string, opts ...Option) *Reconciler {
+func New(configPath string, ns namespaces.Manager, dm daemon.Manager, interval time.Duration, ha *hostaccess.Manager, infraSubnet string, opts ...Option) *Reconciler {
 	if infraSubnet == "" {
 		infraSubnet = "10.200.0.0/16"
 	}
@@ -407,7 +404,6 @@ func New(configPath string, ns namespaces.Manager, dm daemon.Manager, rt routing
 		configPath:         configPath,
 		ns:                 ns,
 		dm:                 dm,
-		rt:                 rt,
 		ha:                 ha,
 		interval:           interval,
 		infraSubnet:        infraSubnet,
@@ -555,15 +551,6 @@ func (r *Reconciler) ActualState() (map[string]*TailnetState, error) {
 			state.Health = HealthWord(backendState)
 		}
 
-		// Get routes if daemon is healthy
-		if healthy {
-			socketPath := r.dm.GetSocketPath(tailnetID)
-			routes, err := r.rt.PollStatus(nsName, socketPath)
-			if err == nil {
-				state.Routes = routes
-			}
-		}
-
 		actual[tailnetID] = state
 	}
 
@@ -633,9 +620,9 @@ func (r *Reconciler) Diff(desired map[string]config.Tailnet, actual map[string]*
 
 		if !exists || !state.NsExists {
 			// Two-phase reconcile: new tailnets only get create+start on first cycle.
-			// Route sync happens on the next cycle once the daemon is healthy.
-			// This avoids a race where SyncRoutes fails because the daemon socket
-			// doesn't exist yet (StartDaemon is non-blocking via cmd.Start()).
+			// Host access sync happens on the next cycle once the daemon is healthy,
+			// because the daemon socket doesn't exist yet (StartDaemon is non-blocking
+			// via cmd.Start()).
 			actions = append(actions, Action{Type: ActionCreateNS, TailnetID: id, NsName: ns})
 			actions = append(actions, Action{Type: ActionStartDaemon, TailnetID: id, NsName: ns})
 			// If an auth key is available, schedule authorization after daemon start
@@ -674,8 +661,6 @@ func (r *Reconciler) Diff(desired map[string]config.Tailnet, actual map[string]*
 			if r.dnsRefreshWaits(id) {
 				actions = append(actions, Action{Type: ActionRefreshDNS, TailnetID: id, NsName: ns})
 			}
-			// Daemon healthy, sync routes
-			actions = append(actions, Action{Type: ActionSyncRoutes, TailnetID: id, NsName: ns})
 			// Sync host access if enabled for this tailnet
 			if cfgErr == nil && cfg.TailnetHostAccess(id) {
 				actions = append(actions, Action{Type: ActionSyncHostAccess, TailnetID: id, NsName: ns})
@@ -952,13 +937,6 @@ func (r *Reconciler) executeAction(action Action) error {
 		}
 		r.setDNSRefreshPending(action.TailnetID, false)
 		return nil
-	case ActionSyncRoutes:
-		socketPath := r.dm.GetSocketPath(action.TailnetID)
-		routes, err := r.rt.PollStatus(action.NsName, socketPath)
-		if err != nil {
-			return err
-		}
-		return r.rt.SyncRoutes(action.NsName, routes, r.infraSubnet)
 	case ActionSyncHostAccess:
 		if r.ha == nil {
 			return nil

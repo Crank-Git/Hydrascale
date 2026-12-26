@@ -40,6 +40,11 @@ The DNS forwarder routes the same split DNS domains in every mode. A domain can 
 one tailnet:
 
 - A MagicDNS suffix and an active alias zone take their domain first.
+- When two tailnets hold the same MagicDNS suffix, the first tailnet in sorted identifier
+  order keeps it. Headscale 0.30 gives each new control server the suffix
+  `tailnet.internal`, so two new Headscale servers hold the same suffix. The names of the
+  second tailnet then do not resolve on the host. Set a different `dns.base_domain` in the
+  configuration of one Headscale server, or set an `alias` for the second tailnet.
 - When two tailnets claim the same split domain, the first tailnet in sorted identifier
   order keeps it.
 

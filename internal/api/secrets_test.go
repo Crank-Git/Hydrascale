@@ -60,7 +60,7 @@ func getRawBody(t *testing.T, srv *Server, path string) string {
 
 func TestGetStatus_returns_no_auth_key_value(t *testing.T) {
 	cfgPath := configWithAuthKey(t)
-	r := reconciler.New(cfgPath, newMockNS(), newMockDaemon(), &mockRouting{}, 1*time.Second, nil, "10.200.0.0/16")
+	r := reconciler.New(cfgPath, newMockNS(), newMockDaemon(), 1*time.Second, nil, "10.200.0.0/16")
 	srv, _, cleanup := startTestServer(t, r)
 	defer cleanup()
 
@@ -75,7 +75,7 @@ func TestGetStatus_returns_no_auth_key_value(t *testing.T) {
 
 func TestGetConfig_returns_no_auth_key_value(t *testing.T) {
 	cfgPath := configWithAuthKey(t)
-	r := reconciler.New(cfgPath, newMockNS(), newMockDaemon(), &mockRouting{}, 1*time.Second, nil, "10.200.0.0/16")
+	r := reconciler.New(cfgPath, newMockNS(), newMockDaemon(), 1*time.Second, nil, "10.200.0.0/16")
 	srv, _, cleanup := startTestServer(t, r)
 	defer cleanup()
 

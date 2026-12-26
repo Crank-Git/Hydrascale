@@ -49,7 +49,7 @@ func ipv6Fixture(t *testing.T, body string, host namespaces.IPv6Host) (*Reconcil
 	cfgPath := writeAccessConfig(t, body, "alpha")
 	ns := newMockNS()
 	ns.namespaces[ns.GetName("alpha")] = true
-	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, ns, newMockDaemon())
 
 	log := &callLog{}
 	r.SetChainWriter(&fakeChainWriter{})

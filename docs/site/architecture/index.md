@@ -27,14 +27,14 @@ The reconciler builds that state from three managers:
                +--------+   +---+---+   +--+--------+
                v             v           v
     +----------+--+  +------+------+  +-+----------+
-    |  Namespace  |  |   Daemon    |  |  Routing   |
+    |  Namespace  |  |   Daemon    |  | Host access|
     |  Manager    |  |   Manager   |  |  Manager   |
     | (ip netns)  |  | (tailscaled)|  | (ip route) |
     +-------------+  +-------------+  +------------+
           |                |                |
           v                v                v
-    ns-corp-prod     tailscaled         route sync
-    ns-homelab       per namespace      per namespace
+    ns-corp-prod     tailscaled         host routes
+    ns-homelab       per namespace      and names
 ```
 
 On each tick, the reconciler also writes the local rules into the chains `HYDRASCALE-FWD`

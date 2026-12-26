@@ -34,13 +34,13 @@ func TestARefreshThatWaitsHoldsNoActionOfAnotherTailnet(t *testing.T) {
 	cfgPath := writeTestConfig(t, "alpha", "beta")
 	dm := newMockDaemon()
 	dm.refreshReady["beta"] = true
-	r := newTestReconciler(cfgPath, newMockNS(), dm, newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), dm)
 
 	start := time.Now()
 	r.Apply([]Action{
 		{Type: ActionRefreshDNS, TailnetID: "alpha", NsName: "ns-alpha"},
 		{Type: ActionRefreshDNS, TailnetID: "beta", NsName: "ns-beta"},
-		{Type: ActionSyncRoutes, TailnetID: "beta", NsName: "ns-beta"},
+		{Type: ActionSyncHostAccess, TailnetID: "beta", NsName: "ns-beta"},
 	})
 	elapsed := time.Since(start)
 
@@ -50,8 +50,8 @@ func TestARefreshThatWaitsHoldsNoActionOfAnotherTailnet(t *testing.T) {
 	if got := dm.refreshed(); len(got) != 2 || got[0] != "alpha" || got[1] != "beta" {
 		t.Errorf("the refresh calls are %v, want [alpha beta]", got)
 	}
-	if indexOf(messagesFor(r, "action_ok", "beta"), string(ActionSyncRoutes)) < 0 {
-		t.Error("the tick applied no sync_routes of beta, and the refresh of alpha waits")
+	if indexOf(messagesFor(r, "action_ok", "beta"), string(ActionSyncHostAccess)) < 0 {
+		t.Error("the tick applied no sync_host_access of beta, and the refresh of alpha waits")
 	}
 	if got := failures(r); len(got) != 0 {
 		t.Errorf("the tick recorded action_failed: %v", got)
@@ -72,7 +72,7 @@ func TestTheRefreshRunsOnALaterTickWhenTailscaledReachesTheRunningState(t *testi
 	ns := newMockNS()
 	ns.namespaces["ns-alpha"] = true
 	dm := newMockDaemon()
-	r := newTestReconciler(cfgPath, ns, dm, newMockRouting())
+	r := newTestReconciler(cfgPath, ns, dm)
 
 	if err := r.Reconcile(); err != nil {
 		t.Fatalf("the first Reconcile: %v", err)
@@ -114,7 +114,7 @@ func TestTheTickWritesTheChainsBeforeTheActionOfATailnet(t *testing.T) {
 	ns.namespaces["ns-alpha"] = true
 	dm := newMockDaemon()
 	dm.log = log
-	r := newTestReconciler(cfgPath, ns, dm, newMockRouting())
+	r := newTestReconciler(cfgPath, ns, dm)
 	r.SetChainWriter(&fakeChainWriter{log: log})
 
 	if err := r.Reconcile(); err != nil {
