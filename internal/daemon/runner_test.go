@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -108,6 +109,35 @@ func TestStartKeepsTheProcessAttributesOfTheChild(t *testing.T) {
 	}
 }
 
+// A tailscaled that restores its login from the state file needs no `tailscale up`. That
+// command fails when the operator set another preference, for example --accept-routes.
+func TestAuthorizeDaemonKeepsThePreferencesOfATailnetThatIsLoggedIn(t *testing.T) {
+	base := t.TempDir()
+	stateDir := filepath.Join(base, "corp")
+	if err := os.MkdirAll(stateDir, 0700); err != nil {
+		t.Fatalf("create the state directory: %v", err)
+	}
+	socketPath := filepath.Join(stateDir, "tailscaled.sock")
+	if err := os.WriteFile(socketPath, nil, 0600); err != nil {
+		t.Fatalf("create the socket file: %v", err)
+	}
+	prefix := []string{"netns", "exec", "ns-corp", "tailscale", "--socket=" + socketPath}
+
+	rec := execx.NewRecorder(t)
+	rec.Script(execx.Result{Output: []byte(`{"BackendState":"Running"}`)}, "ip", append(prefix, "status", "--json")...)
+	rec.Script(execx.Result{}, "ip", append(prefix, "set", "--accept-dns=true")...)
+
+	m := &RealManager{Runner: rec, Starter: rec, StateDir: base}
+	if err := m.AuthorizeDaemon("corp", "ns-corp", "tskey-auth-kNotARealKey000000", ""); err != nil {
+		t.Fatalf("AuthorizeDaemon: %v", err)
+	}
+	for _, c := range rec.Calls() {
+		if slices.Contains(c.Args, "up") {
+			t.Errorf("the daemon ran tailscale up for a tailnet that is logged in: %v", c.Args)
+		}
+	}
+}
+
 func TestAuthorizeDaemonKeepsTheAuthKeyOutOfTheArgumentList(t *testing.T) {
 	const authKey = "tskey-auth-kTESTSECRET123"
 
@@ -129,6 +159,8 @@ func TestAuthorizeDaemonKeepsTheAuthKeyOutOfTheArgumentList(t *testing.T) {
 	}}
 
 	rec := execx.NewRecorder(t)
+	rec.Script(execx.Result{Output: []byte(`{"BackendState":"NeedsLogin"}`)}, "ip",
+		"netns", "exec", "ns-corp", "tailscale", "--socket="+socketPath, "status", "--json")
 	rec.Script(execx.Result{}, want.Name, want.Args...)
 
 	m := &RealManager{Runner: rec, Starter: rec, StateDir: base}
@@ -137,13 +169,13 @@ func TestAuthorizeDaemonKeepsTheAuthKeyOutOfTheArgumentList(t *testing.T) {
 	}
 
 	got := rec.Calls()
-	if len(got) != 1 {
-		t.Fatalf("AuthorizeDaemon ran %d commands, want 1:\n%v", len(got), got)
+	if len(got) != 2 {
+		t.Fatalf("AuthorizeDaemon ran %d commands, want 2:\n%v", len(got), got)
 	}
-	if got[0].String() != want.String() {
-		t.Errorf("command = %q, want %q", got[0].String(), want.String())
+	if got[1].String() != want.String() {
+		t.Errorf("command = %q, want %q", got[1].String(), want.String())
 	}
-	for _, a := range got[0].Args {
+	for _, a := range got[1].Args {
 		if strings.Contains(a, authKey) {
 			t.Errorf("the argument list carries the auth key: %q", a)
 		}
