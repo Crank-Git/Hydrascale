@@ -119,7 +119,13 @@ token expires after one hour.
 
 ## A Headscale credential
 
-Create an API key on the Headscale host:
+Create an API key on the Headscale host. On Headscale 0.30 or later:
+
+```bash
+headscale api keys create --expiry 90d
+```
+
+On Headscale 0.29:
 
 ```bash
 headscale apikeys create --expiration 90d
@@ -131,6 +137,14 @@ control server as `headscale_address`. The daemon sends the key as a bearer toke
 Before a policy write, set `policy.mode: "database"` in the Headscale configuration. A
 server in the file policy mode serves a policy read, and it refuses a policy write. See
 [Upstream policy](../concepts/upstream-policy.md#headscale).
+
+A key that Headscale 0.29 or earlier made works on Headscale 0.30 and 0.31. Headscale 0.32
+refuses it in two cases:
+
+- **The key was not used on Headscale 0.30 or 0.31.** The daemon uses the key when you open
+  the policy of the tailnet in the console. Open it one time before the upgrade to 0.32.
+- **The key has the old form `prefix.secret`.** A use does not help. Create a new key, and
+  write it into the secrets file.
 
 ## An environment variable overrides a file value
 
