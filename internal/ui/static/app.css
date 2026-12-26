@@ -917,6 +917,8 @@ a.btn:focus-visible{outline:none; box-shadow:var(--ring-focus)}
 .ac-square.on{background:var(--accent); border-color:var(--accent)}
 .ac-square.inert{background:transparent; border-color:var(--border-soft); cursor:default}
 .ac-square.inert:hover{background:transparent}
+.ac-square:disabled{cursor:default}
+.ac-matrix > .btn{margin-top:var(--sp-2)}
 
 /* The rule list. A row exists for an allowed path alone, therefore no rule paints a
    refused path and no row carries a state colour. The connector is the dotted line of the

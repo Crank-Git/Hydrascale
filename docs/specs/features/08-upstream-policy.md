@@ -96,7 +96,8 @@ rather than hiding it.
   `GET /api/headscale/v0/version` answers status 200 with the header `Headscale-Version`,
   the daemon uses `/api/headscale/v0`. If the probe answers status 404, the daemon uses
   `/api/v1`. If the probe answers any other status or fails, the daemon returns an error
-  and sends no policy request. The probe carries no credential.
+  and sends no policy request. The probe carries the Headscale API key, because Headscale
+  0.29 checks the key before it looks for a route.
 - **FR-policy-23** — For a Headscale tailnet on Headscale 0.29, the daemon rejects a write
   that carries an `etag` value with HTTP 400, and it sends no write to the control server.
 - **FR-policy-24** — For a Headscale tailnet on Headscale 0.30 or later, validate sends
@@ -257,7 +258,7 @@ credentials of the Tailscale-compatible `/api/v2` are out of scope.
 
 | Method and path | Purpose | Notes |
 |---|---|---|
-| `GET /api/headscale/v0/version` | Select the API. | Answers status 200 and the header `Headscale-Version` on Headscale 0.30 and later. Headscale 0.29 answers HTTP 404. |
+| `GET /api/headscale/v0/version` | Select the API. | Answers status 200 and the header `Headscale-Version` on Headscale 0.30 and later. Headscale 0.29 answers HTTP 404 to a request that carries a valid API key, and HTTP 401 to a request that carries none. |
 | `GET /api/headscale/v0/policy` | Read the policy. | The answer carries an `ETag` header and the fields `policy`, `mode`, and `path`. An empty store is no error. |
 | `PUT /api/headscale/v0/policy` | Write the policy. | Reads `If-Match`. Code `precondition_failed` is HTTP 412. Code `policy_read_only` is the file policy mode. The body is `{"policy": "<document>"}`. |
 | `PUT /api/headscale/v0/policy?dryRun=true` | Check the policy. | Replaces `POST /api/v1/policy/check`. Stores nothing, and works in both policy modes. |

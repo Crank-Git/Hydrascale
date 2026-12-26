@@ -71,6 +71,11 @@ is what lets an edit in one view survive as a normal, readable change to the oth
   port from the row's source to the column's destination.
 - **FR-vacl-9** — A click on a filled square stages the removal of every `acls` and
   `grants` entry for that path.
+- **FR-vacl-20** — When the document holds no `acls` key and no `grants` key, the control
+  server allows every path. The matrix then draws each square as allowed by default, and
+  no square accepts a click. The view states the default. One action writes the default as
+  a rule: `{"action": "accept", "src": ["*"], "dst": ["*:*"]}`. An empty `acls` list
+  denies every path, so it is not this case.
 
 ### The rule list
 
@@ -84,6 +89,11 @@ is what lets an edit in one view survive as a normal, readable change to the oth
 - **FR-vacl-12** — The rule list rejects a port entry in the same form that
   **FR-editor-22** of `features/07-console-access-editor.md` states, and it names the
   same expected format.
+
+- **FR-vacl-21** — An edit of one field of an entry keeps each other field of the entry,
+  including a field that the visual editor does not show.
+- **FR-vacl-22** — The matrix and the rule list read an `acls` entry that states the older
+  field names `users` and `ports`. An edit keeps the field names of the entry.
 
 ### Staging and push
 
@@ -176,7 +186,8 @@ flowchart TD
 
 | State | What it shows |
 |---|---|
-| Empty document | No group, no tag, no rule exists. The view states that nothing can reach anything, and it names the matrix as the way to start. |
+| Empty document | No group, no tag, no rule exists. The view states that the control server allows every path, per FR-vacl-20. |
+| Empty rule list | The document holds an `acls` key or a `grants` key with no entry, so nothing can reach anything. The view names the matrix as the way to start. |
 | Populated | Every allowed path in the matrix, every rule in the list. |
 | Unparseable document | The Visual control is present and disabled. The parse error names its line and column. |
 | Staged | The staged count, the staged summary, and each staged rule marked in the rule list. |

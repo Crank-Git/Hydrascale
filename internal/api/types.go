@@ -160,6 +160,9 @@ type PolicySectionsRequest struct {
 // FR-model-6. OpaqueKeys names every top-level key of the document that FR-model-2 does
 // not resolve, per FR-vacl-18.
 //
+// An entry of a list-shaped section is the raw JSON of the document. The console sends a
+// changed entry back whole, so a field that the daemon does not name must reach it.
+//
 // SectionKeys names every top-level key that FR-model-2 resolves and the document holds,
 // in the order of sectionNames. An empty section and an absent section decode into the
 // same empty map or empty list. SectionKeys alone separates the two.
@@ -170,9 +173,9 @@ type PolicySectionsResponse struct {
 	Hosts         map[string]string    `json:"hosts"`
 	TagOwners     map[string][]string  `json:"tagOwners"`
 	IPSets        map[string][]string  `json:"ipsets"`
-	ACLs          []policy.ACLRule     `json:"acls"`
+	ACLs          []json.RawMessage    `json:"acls"`
 	Grants        []json.RawMessage    `json:"grants"`
-	SSH           []policy.SSHRule     `json:"ssh"`
+	SSH           []json.RawMessage    `json:"ssh"`
 	AutoApprovers policy.AutoApprovers `json:"autoApprovers"`
 	NodeAttrs     []json.RawMessage    `json:"nodeAttrs"`
 	Postures      map[string][]string  `json:"postures"`

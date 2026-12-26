@@ -8,6 +8,9 @@ section of the target version, and the section of each version between.
 This section is for an operator who runs version 1.8.2 or an earlier version 1 release. A
 configuration file of version 1.8.2 loads without an edit.
 
+If a tailnet uses a Headscale 0.29 control server, install version 1.9.1 or later. Version
+1.9.0 cannot read or write the policy of that control server.
+
 ### The tailscaled version
 
 Version 1.9.0 needs `tailscaled` 1.104.4 or later. Read the version before the upgrade:

@@ -21,7 +21,10 @@ holds.
 - **Groups**, **Hosts**, **Tag owners**, and **IP sets** hold the named sets that a rule
   refers to.
 - **Rules** holds the reachability matrix and the rule list. A filled square in the
-  matrix marks an allowed path, in the same visual language as the Access view.
+  matrix marks an allowed path, in the same visual language as the Access view. If the
+  document holds no `acls` section and no `grants` section, the control server allows every
+  path, and the view states it. **Write the default as a rule** adds that rule to the
+  document, and the matrix then takes a click.
 - **SSH access** holds the SSH rules. Each SSH rule has a source, a destination, a user
   list, and an action. An SSH rule grants an SSH connection or checks it.
 - **Auto-approvers** holds the routes and the exit node that the control server approves
