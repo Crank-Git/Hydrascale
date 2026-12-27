@@ -86,11 +86,9 @@ test("adds a test and runs it against the control server", async ({ page }) => {
   await expect(discard).toBeDisabled();
 });
 
-// Review finding: adding a route CIDR sends a malformed request body. The control server
-// answers 400, the console shows the raw error, and the Visual tab locks with Discard
-// disabled, so only a page reload recovers. This test asserts the intended behaviour and
-// stays skipped until the add action is fixed (#348).
-test.fixme("stages an Auto-approvers route from the New route CIDR field", async ({ page }) => {
+// Issue #348 fixed the request body of the add action. The earlier body returned HTTP 400,
+// and the Visual tab stayed locked until a page reload.
+test("stages an Auto-approvers route from the New route CIDR field", async ({ page }) => {
   await page.locator('.setrow[data-nav="autoApprovers"]').click();
 
   const autoApproversCount = page.locator('.setrow[data-nav="autoApprovers"] .mono');
@@ -103,10 +101,9 @@ test.fixme("stages an Auto-approvers route from the New route CIDR field", async
   await expect(page.getByRole("button", { name: "Discard", exact: true })).toBeEnabled();
 });
 
-// Review finding: adding a node attributes entry fails server-side with no visible
-// feedback; the fields clear and the count stays at zero. This test asserts the intended
-// behaviour and stays skipped until the add action is fixed (#348).
-test.fixme("stages a Node attributes entry from the New entry row", async ({ page }) => {
+// Issue #348 fixed the add action. Before the fix, the count stayed at zero, and the
+// console showed no error.
+test("stages a Node attributes entry from the New entry row", async ({ page }) => {
   await page.locator('.setrow[data-nav="nodeAttrs"]').click();
 
   const nodeAttrsCount = page.locator('.setrow[data-nav="nodeAttrs"] .mono');
