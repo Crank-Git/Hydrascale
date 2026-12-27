@@ -72,14 +72,14 @@ A peer can advertise a subnet route. If the `tailscaled` of the namespace runs w
 reads the routing table 52 inside the namespace, where `tailscaled` installs an accepted
 route. Then it adds the matching route on the host through the veth pair.
 
-Pass `--accept-routes` at the login:
+Set `--accept-routes` after the login:
 
 ```bash
-sudo hydrascale tailscale corp-prod -- up --accept-routes
+sudo hydrascale tailscale corp-prod -- set --accept-routes
 ```
 
-The configuration file needs no change. A subnet route appears on the host within one
-tick after the login. The daemon removes it when the tailnet goes away.
+The configuration file needs no change, and the setting stays after a restart of the host. A
+subnet route appears on the host within one tick after the command. The daemon removes it when the tailnet goes away.
 
 ## Tailscale services
 

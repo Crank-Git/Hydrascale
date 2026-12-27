@@ -25,7 +25,6 @@ import (
 	"hydrascale/internal/hostaccess"
 	"hydrascale/internal/namespaces"
 	"hydrascale/internal/reconciler"
-	"hydrascale/internal/routing"
 	"hydrascale/internal/secrets"
 	"hydrascale/internal/tui"
 )
@@ -180,7 +179,7 @@ func buildReconciler(cfg *config.Config, infraSubnet string, interval time.Durat
 	ns.FirewallBackend = backend
 	dm := daemon.NewRealManager()
 	dm.FirewallBackend = backend
-	r := reconciler.New(configPath(), ns, dm, routing.NewRealManager(), interval, ha, infraSubnet,
+	r := reconciler.New(configPath(), ns, dm, interval, ha, infraSubnet,
 		reconciler.WithFirewallBackend(backend))
 	r.SetBackendStatePath(backendStatePath)
 	return r, ns, dm

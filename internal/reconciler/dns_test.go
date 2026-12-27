@@ -26,7 +26,7 @@ func TestReconcile_records_dns_unprotected_and_places_the_tailnet_in_an_error_st
 	dm.unprotected["alpha"] = daemon.UnprotectedRecord{
 		Reason: "overlay /etc failed: invalid argument",
 	}
-	r := newTestReconciler(cfgPath, ns, dm, newMockRouting())
+	r := newTestReconciler(cfgPath, ns, dm)
 
 	if err := r.Reconcile(); err != nil {
 		t.Fatalf("Reconcile: %v", err)
@@ -51,7 +51,7 @@ func TestReconcile_records_dns_unprotected_one_time_for_one_failure(t *testing.T
 	cfgPath := writeTestConfig(t, "alpha")
 	dm := newMockDaemon()
 	dm.unprotected["alpha"] = daemon.UnprotectedRecord{Reason: "overlay /etc failed: no such device"}
-	r := newTestReconciler(cfgPath, newMockNS(), dm, newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), dm)
 
 	r.Reconcile()
 	r.Reconcile()
@@ -70,7 +70,7 @@ func TestReconcile_records_dns_unprotected_and_starts_the_tailnet_when_allow_unp
 		Reason:  "overlay /etc failed: no such device",
 		Allowed: true,
 	}
-	r := newTestReconciler(cfgPath, newMockNS(), dm, newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), dm)
 
 	if err := r.Reconcile(); err != nil {
 		t.Fatalf("Reconcile: %v", err)
@@ -87,7 +87,7 @@ func TestReconcile_records_dns_unprotected_and_starts_the_tailnet_when_allow_unp
 
 func TestReconcile_records_no_event_when_the_overlay_mount_holds(t *testing.T) {
 	cfgPath := writeTestConfig(t, "alpha")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 
 	if err := r.Reconcile(); err != nil {
 		t.Fatalf("Reconcile: %v", err)
@@ -110,7 +110,7 @@ func TestStartDaemon_passes_dns_allow_unprotected_from_the_configuration(t *test
 	}
 
 	dm := newMockDaemon()
-	r := newTestReconciler(cfgPath, newMockNS(), dm, newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), dm)
 	if err := r.Reconcile(); err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}

@@ -50,7 +50,7 @@ func newPublishReconciler(t *testing.T, setupErr error) (*Reconciler, *[]publish
 	t.Helper()
 	dm := newMockDaemon()
 	dm.statusResult = statusWithPeer("corp.ts.net", "peer", "100.64.0.2")
-	r := New(writePublishConfig(t), newMockNS(), dm, newMockRouting(), time.Second, newHostAccessManager(t), "10.200.0.0/16")
+	r := New(writePublishConfig(t), newMockNS(), dm, time.Second, newHostAccessManager(t), "10.200.0.0/16")
 
 	var calls []publishCall
 	r.setupHostAccess = func(nsName string, index int, infraSubnet string, publish []string, ipv6 bool) error {

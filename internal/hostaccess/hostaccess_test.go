@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -343,6 +344,43 @@ func TestSyncDNS_SplitDomainConflictPicksADeterministicWinner(t *testing.T) {
 	}
 	if len(report[1].Domains) != 0 || report[1].Conflict == "" {
 		t.Errorf("beta = %+v, want no domain and a conflict", report[1])
+	}
+}
+
+// TestSyncDNS_TwoTailnetsWithOneMagicDNSSuffixKeepOneOwner verifies that one tailnet keeps
+// a MagicDNS suffix that two tailnets hold, and that the daemon reports the other one.
+// Headscale 0.30 gives every new control server the suffix tailnet.internal.
+func TestSyncDNS_TwoTailnetsWithOneMagicDNSSuffixKeepOneOwner(t *testing.T) {
+	fwd := &mockForwarder{}
+	m, rec := aliasManager(t)
+	m.SetForwarder(fwd)
+	record, captured := eventRecorder()
+	m.SetEventRecorder(record)
+
+	status := &daemon.TailscaleStatus{MagicDNSSuffix: "tailnet.internal"}
+	m.Sync("alpha", status, "10.200.0.2", "vh001", "10.200.0.1", "ns-alpha")
+	m.Sync("beta", status, "10.200.0.6", "vh002", "10.200.0.5", "ns-beta")
+
+	if got := fwd.lastRoutes["tailnet.internal"]; got != "10.200.0.2" {
+		t.Errorf("the route of tailnet.internal = %q, want the address of alpha %q", got, "10.200.0.2")
+	}
+	for _, call := range rec.calls {
+		if slices.Contains(call, "vh002") && slices.Contains(call, "~tailnet.internal") {
+			t.Errorf("the daemon registered the suffix on the link of beta: %v", call)
+		}
+	}
+	report := m.SplitDNSReport()
+	if len(report) != 2 || report[0].Conflict != "" || !strings.Contains(report[1].Conflict, "tailnet.internal") {
+		t.Errorf("report = %+v, want a conflict for beta alone", report)
+	}
+	events := captured()
+	if len(events) != 1 || events[0].kind != SplitDNSEventConflict {
+		t.Fatalf("events = %v, want one %s", events, SplitDNSEventConflict)
+	}
+	for _, want := range []string{"tailnet.internal", "alpha", "beta"} {
+		if !strings.Contains(events[0].message, want) {
+			t.Errorf("the event message %q does not name %q", events[0].message, want)
+		}
 	}
 }
 

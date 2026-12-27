@@ -485,6 +485,9 @@ For the `tailscaled` of the host, print:
 sudo tailscale set --netfilter-mode=nodivert
 ```
 
+An operator who controls the policy of that tailnet can give the host the node attribute
+`disable-linux-cgnat-drop-rule` instead. Tailscale 1.98 and later reads the attribute.
+
 For either cause, the other remedy is `firewall_backend: iptables` in
 `/etc/hydrascale/config.yaml`, followed by a restart of the daemon.
 

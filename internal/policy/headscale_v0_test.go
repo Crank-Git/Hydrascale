@@ -74,7 +74,7 @@ func (f *fakeHeadscaleV0) serve(w http.ResponseWriter, r *http.Request) {
 		json.Unmarshal(body, &in)
 		dry := r.URL.Query().Get("dryRun") == "true"
 		if f.invalid != "" {
-			f.problem(w, http.StatusBadRequest, "policy_invalid", "The policy is not valid. Nothing was changed.",
+			f.problem(w, http.StatusUnprocessableEntity, "policy_invalid", "The policy is not valid. Nothing was changed.",
 				`{"policyErrors":[{"message":`+jsonString(f.invalid)+`,"line":3,"column":5}],"policyErrorCount":1,"failedTests":[],"failedTestCount":0,"testsNotRun":0}`)
 			return
 		}
@@ -190,7 +190,7 @@ func TestHeadscaleWrite_returns_the_file_mode_error_for_a_read_only_v0_policy(t 
 func TestHeadscaleCheck_uses_the_dry_run_of_the_v0_api_and_not_the_v1_check_route(t *testing.T) {
 	f, client := newFakeHeadscaleV0(t, "{}", `"abc"`)
 
-	if err := client.Check(context.Background(), headscaleTestDocument); err != nil {
+	if _, err := client.Check(context.Background(), headscaleTestDocument); err != nil {
 		t.Fatalf("Check: %v", err)
 	}
 	if !f.called("PUT /api/headscale/v0/policy?dryRun=true") {
@@ -213,17 +213,93 @@ func TestHeadscaleCheck_returns_the_problems_and_their_lines_of_a_rejected_v0_po
 	f, client := newFakeHeadscaleV0(t, "{}", `"abc"`)
 	f.invalid = `unknown field "acl"`
 
-	err := client.Check(context.Background(), headscaleTestDocument)
-	if err == nil {
-		t.Fatal("Check returned no error, want the problems of the control server")
+	result, err := client.Check(context.Background(), headscaleTestDocument)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
 	}
-	for _, want := range []string{`unknown field "acl"`, "line 3"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the error %q does not hold %q", err, want)
+	if want := `line 3: unknown field "acl"`; result.Passed || result.TestsFailed || result.Body != want {
+		t.Errorf("result = %+v, want the document error %q", result, want)
+	}
+}
+
+// problemServer is a Headscale 0.30 control server that answers every policy request with
+// one problem.
+func problemServer(t *testing.T, status int, body string) *HeadscaleClient {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Headscale-Version", "0.30.0")
+		if r.URL.Path != "/api/headscale/v0/version" {
+			w.WriteHeader(status)
+			io.WriteString(w, body)
 		}
+	}))
+	t.Cleanup(server.Close)
+	return NewHeadscaleClient(server.URL, headscaleTestAPIKey)
+}
+
+func TestHeadscaleCheck_returns_one_line_for_each_problem_and_the_count_of_the_rest(t *testing.T) {
+	client := problemServer(t, http.StatusUnprocessableEntity, `{"code":"policy_invalid","detail":"The policy is not valid. Nothing was changed.",
+		"details":{"policyErrorCount":5,"policyErrors":[{"message":"first","line":2,"column":1},{"message":"second","line":null,"column":null}],"failedTests":[],"failedTestCount":0}}`)
+
+	result, err := client.Check(context.Background(), headscaleTestDocument)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
 	}
-	if strings.Contains(err.Error(), headscaleTestAPIKey) {
-		t.Errorf("the error holds the API key: %v", err)
+	if want := "line 2: first\nsecond\nthe control server found 3 more"; result.Body != want {
+		t.Errorf("Body = %q, want %q", result.Body, want)
+	}
+}
+
+func TestHeadscaleCheck_states_a_failed_v0_test_with_its_line(t *testing.T) {
+	// The answer of Headscale v0.30.0-beta.1 for one failed assertion, measured on 2026-12-26.
+	client := problemServer(t, http.StatusUnprocessableEntity, `{"code":"policy_invalid","detail":"The policy is not valid. Nothing was changed.",
+		"details":{"failedTestCount":1,"failedTests":[{"kind":"acl","index":0,"src":"100.64.0.7","dst":"100.64.0.9:80","user":null,"want":"accept","got":"deny","line":3,"column":1}],"policyErrorCount":0,"policyErrors":[],"testsNotRun":0}}`)
+
+	result, err := client.Check(context.Background(), headscaleTestDocument)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if want := "line 3: the acl test from 100.64.0.7 to 100.64.0.9:80 wants accept and gets deny"; !result.TestsFailed || result.Body != want {
+		t.Errorf("result = %+v, want the failed test %q", result, want)
+	}
+}
+
+func TestHeadscaleCheck_returns_an_api_error_when_the_v0_api_checked_nothing(t *testing.T) {
+	cases := map[int]string{
+		http.StatusUnauthorized:       "unauthorized",
+		http.StatusTooManyRequests:    "rate_limited",
+		http.StatusServiceUnavailable: "unhealthy",
+	}
+	for status, code := range cases {
+		t.Run(code, func(t *testing.T) {
+			client := problemServer(t, status, `{"code":"`+code+`","detail":"The reason.","details":{}}`)
+
+			result, err := client.Check(context.Background(), headscaleTestDocument)
+			var apiErr *APIError
+			if !errors.As(err, &apiErr) {
+				t.Fatalf("Check returned %+v and %v, want an *APIError", result, err)
+			}
+			if apiErr.StatusCode != status || apiErr.Message != "The reason." {
+				t.Errorf("the error holds status %d and message %q, want %d and the detail", apiErr.StatusCode, apiErr.Message, status)
+			}
+		})
+	}
+}
+
+func TestHeadscaleRead_states_the_file_policy_mode_and_the_path_of_the_file(t *testing.T) {
+	client := problemServer(t, http.StatusOK, `{"policy":"{}","updated":null,"mode":"file","path":"/etc/headscale/acl.hujson"}`)
+
+	read, err := client.Read(context.Background())
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if read.Text != "{}" {
+		t.Errorf("Text = %q, want the document", read.Text)
+	}
+	for _, want := range []string{`policy.mode: "database"`, "/etc/headscale/acl.hujson"} {
+		if !strings.Contains(read.ReadOnly, want) {
+			t.Errorf("ReadOnly = %q, want it to hold %q", read.ReadOnly, want)
+		}
 	}
 }
 

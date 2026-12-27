@@ -3,10 +3,56 @@
 This page holds one section for each release that needs a step at the upgrade. Read the
 section of the target version, and the section of each version between.
 
+## Upgrade to version 1.9.1
+
+This section is for an operator who runs version 1.9.0. A configuration file of version
+1.9.0 loads without an edit, and the unit file does not change. If you run an earlier
+version, read [Upgrade to version 1.9.0](#upgrade-to-version-190) also.
+
+### Two tailnets with one MagicDNS suffix
+
+Two control servers can use the same MagicDNS suffix. Each new Headscale 0.30 server uses
+`tailnet.internal`. Version 1.9.0 sent each query of a shared suffix to the last tailnet in
+the sorted order of the identifiers. Version 1.9.1 sends it to the first one, and it records
+the event `dns.split_domain_conflict` for the other one. Read the event after the upgrade:
+
+```bash
+sudo journalctl -u hydrascale --since "-1h" | grep dns.split_domain_conflict
+```
+
+If the event appears, give one Headscale server a different `dns.base_domain`, or set an
+`alias` for one tailnet. See [DNS](../concepts/dns.md).
+
+### The routes of a namespace
+
+Version 1.9.0 deleted each route that you added to the main table of a namespace. Version
+1.9.1 keeps it. If a script of yours adds such a route again and again, you can remove that
+script.
+
+The output of `hydrascale diff` holds no action `sync_routes`, and the answer of
+`GET /api/status` holds no field `Routes`. Change a script that reads one of them.
+
+### The rules that you edited in the visual policy editor
+
+In an earlier version, an edit in the visual policy editor can remove a field that the
+editor does not show. If you edited an SSH rule or an `acls` rule there, compare the rule
+with its earlier text. Version 1.9.1 keeps each field.
+
+### The upgrade procedure from version 1.9.0
+
+1. Read the release note.
+2. Stop the service with `sudo systemctl stop hydrascale`.
+3. Install the version 1.9.1 binary with `sudo install hydrascale /usr/local/bin/`.
+4. Start the service with `sudo systemctl start hydrascale`.
+5. Read the state with `sudo hydrascale status` after about 30 seconds.
+
 ## Upgrade to version 1.9.0
 
 This section is for an operator who runs version 1.8.2 or an earlier version 1 release. A
 configuration file of version 1.8.2 loads without an edit.
+
+If a tailnet uses a Headscale 0.29 control server, install version 1.9.1 or later. Version
+1.9.0 cannot read or write the policy of that control server.
 
 ### The tailscaled version
 

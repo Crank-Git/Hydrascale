@@ -6,7 +6,7 @@ status: approved
 spec_version: 2
 created: 2026-08-04
 approved: 2026-10-09
-html_generated: 2026-12-13
+html_generated: 2026-12-26
 branch_model: dev-and-live
 features:
   - id: foundation
@@ -100,6 +100,7 @@ the operator what is allowed.
 | reconcile | verb | To compare the live host against the configuration and to act on the difference. | sync, refresh, update |
 | security audit | noun | The written review of the code that Epic 2 produces. | pentest, review, assessment |
 | finding | noun | One defect that the security audit records. | issue, bug, vulnerability |
+| vulnerability | noun | A defect that gives a person access or control that the documentation does not state. A published advisory can name one in a dependency. | hole, exploit, weakness |
 | brand asset | noun | One design token file, icon, or logo that the console uses. | branding, design file, resource |
 | overlay mount | noun | The OverlayFS mount that the daemon places on `/etc` inside a namespace. | shield, DNS shield, overlay hack |
 | test host | noun | The machine at `phobos` that verifies a change against a real kernel. | staging, dev box, lab machine |
@@ -517,6 +518,10 @@ This section declares the export of the split DNS domains.
   returns after it was gone reports again.
 - **FR-split-9.** The console shows the split DNS domains of each tailnet in the DNS
   view, and each conflict as a critical alert that names both tailnets.
+- **FR-split-10.** One MagicDNS suffix is held by one tailnet. The first tailnet in the
+  sorted order of the identifiers keeps a suffix that two tailnets hold. The daemon
+  registers the suffix for that tailnet alone, and it records the conflict for the other
+  tailnet as FR-split-8 and FR-split-9 state. The alias zone of the other tailnet stays.
 
 The requirements of this section are not yet bound to an issue, so the issue map counts
 them not.
@@ -1050,6 +1055,16 @@ advance to `status: built`. |
 | 2026-12-13 | 1 | **Decision: the operator answered the nine open questions of Epic 18 with "Accept all".** The answers are: the key is `firewall_backend`; the filter chains have the priority `-10`; the minimum versions `nft` 0.9.8 and Linux 5.10 are provisional, and sub-issue A measures the real floor on the test host; a change of the key takes effect at a restart only; a failed preflight check of the `nftables` backend stops the daemon, with no fallback to `iptables`; the event `access.tailscaled_mode` only records and does not stop a namespace; the three new events are `access.foreign_drop`, `access.tailscaled_mode`, and `access.backend_switched`; the daemon reports a foreign table only for the policy `drop`; the console shows the backend as one line in the access view. `features/19-nftables-backend.md` states each answer as a decision. The feature file also states five points that the check against the code found: the port match of a local rule, the IPv6 match of the upstream guard, the replacement of `ReapStaleRules` and `RemoveLegacyForwardRules`, the `return` rule for a packet that touches no namespace device, and the IPv4-only DNS accept. |
 | 2026-12-13 | 1 | **Gate: the test host matrix of Epic 18 passes on `mars`.** Cells 1, 2, and 4 pass checks 1 to 5. Check 6 of cell 2 fails while the stale `-P FORWARD DROP` stays, and passes after `iptables -P FORWARD ACCEPT`. Cell 3 refuses to start with the foreign drop message of FR-nft-71. The restart on `iptables`, the switch to `nftables`, the events, and the console line `backend` pass. `features/19-nftables-backend.md` records the results and moves to status built. |
 | 2026-12-13 | 1 | **The documentation for release 1.9.0.** The upgrade page gains the section Upgrade to version 1.9.0: the `tailscaled` minimum 1.104.4, the move of each auth key to the secrets file, the new unit file from `hydrascale install`, and the steps before `firewall_backend: nftables`. The networking page and the requirements page state that the daemon sets `net.ipv4.ip_forward` on each tick (issue #494). The troubleshooting page states that `hydrascale serve` creates the control socket directory (issue #508). The local rules page, the uninstall page, the Headscale page, the home page, the README, and `contrib/example-config.yaml` state the new behaviour. |
+| 2026-12-26 | 1 | **Decision: the repository gains a security policy, Dependabot, and CodeQL.** The operator chose GitHub private vulnerability reporting as the only channel, and `SECURITY.md` states it. The continuous integration workflow now also runs each week, so `govulncheck` reads new advisories while no commit arrives (extends FR-fix-18). `.github/workflows/codeql.yml` analyzes the Go code, the console JavaScript, and the workflows. `.github/dependabot.yml` opens grouped version updates into `dev`. A Dependabot security update always targets `main`, so the operator changes its base to `dev`. The operator chose to put these files into `main` at the next release. New term: vulnerability. |
+| 2026-12-26 | 1 | **Correction: the Headscale version probe carries the API key.** FR-policy-22 stated that the probe carries no credential, and that Headscale 0.29 answers it with HTTP 404. Headscale 0.29 checks the key of each `/api` request before it looks for a route, so it answers HTTP 401 to a probe with no key. Version 1.9.0 therefore reads, validates, and writes no policy on Headscale 0.29. Measured with the released binaries of Headscale v0.29.9 and v0.30.0-beta.1. The test servers now check the key. |
+| 2026-12-26 | 1 | **The visual editor keeps each field of a rule, and it states the default of a document with no rule section.** An edit of an `acls` entry or an `ssh` entry dropped each field that the daemon does not name. FR-vacl-21 and FR-vacl-22 state the correct behaviour. The Empty document state claimed that nothing can reach anything, but a control server allows every path when the document holds no `acls` key and no `grants` key. FR-vacl-20 replaces that claim. The change also raises `github.com/tailscale/hujson` to the commit `8cf2fc3ee7af`, which adds parser limits. |
+| 2026-12-26 | 1 | **The policy view separates a rejected document from a failed check, and it reads the current policy syntax of both control servers.** The daemon reported each failure of the Headscale check route as a rejected document, for example a rate limit or a refused API key. FR-policy-29 states the correct behaviour. A Headscale check now also separates a failed assertion from a document error (FR-vadv-17), because both Headscale 0.29 and 0.30 state the difference. Measured with the released binaries of Headscale v0.29.9 and v0.30.0-beta.1. Headscale 0.30 states its policy mode on a read, so a document in the file policy mode is read-only from the first read (FR-vacl-24). The Postures section reads the object form that Tailscale recommends since 2026-10-08 (FR-vadv-20). The view states the limits `srcPosture` and `via` (FR-vacl-23) and the service approvers (FR-vadv-21). |
+| 2026-12-26 | 1 | **Two tailnets with one MagicDNS suffix are a stated conflict.** Headscale 0.30 gives every new control server the suffix `tailnet.internal`. The DNS forwarder sent each query of a shared suffix to the last tailnet in sorted order, and `systemd-resolved` held the suffix on both links, with no event. FR-split-10 states one owner and one conflict event. |
+| 2026-12-26 | 1 | **Removal: the daemon no longer syncs the routes of a namespace.** The package `internal/routing` read a field `Routes` of `tailscale status --json` that Tailscale does not write, so its list was always empty, and each tick deleted every route that an operator added to the main table of a namespace. `tailscaled` writes its own routes into the table 52. The change removes the package, the action `sync_routes`, and the row `Routes` of the terminal interface. A read of both namespaces of the test host confirms the split between the two tables. |
+| 2026-12-26 | 1 | **The check of the chain `ts-input` reads its rules (extends FR-nft-73).** Tailscale 1.98 and later reads the node attribute `disable-linux-cgnat-drop-rule`. `tailscaled` then keeps the jump to `ts-input` and writes no drop rule, and the daemon refused a host that drops nothing. The daemon now refuses only when the chain holds a drop rule, and the message names the attribute as a third remedy. |
+| 2026-12-26 | 1 | **The daemon runs no `tailscale up` for a tailnet that holds a login.** After a restart of the host, `tailscaled` restores its login from the state file. The daemon then ran `tailscale up` with its own flags, and that command failed for each tailnet with another preference, for example `--accept-routes`. The status showed an error for a tailnet that worked. The daemon now runs `tailscale set --accept-dns=true` for such a tailnet. The guide of host access names `tailscale set --accept-routes`, because `up --accept-routes` fails on a Headscale tailnet. |
+| 2026-12-26 | 1 | **The guides name the commands and the policy checks of Headscale 0.30.** Headscale 0.30 renames `apikeys` to `api keys`, and it does not start with a stored policy that holds a removed syntax. A run of the 0.30.0-beta.1 binary confirms each form that the guide lists. Two notes of the visual policy editor named a defect that version 1.9.1 no longer has, and the change removes them. |
+| 2026-12-26 | 1 | **The documentation for release 1.9.1.** The upgrade page gains the section Upgrade to version 1.9.1: the owner of a shared MagicDNS suffix, the routes of a namespace, the removed action `sync_routes` and field `Routes`, and a check of the rules that an earlier visual policy editor changed. |
 
 ## Issue map
 
@@ -1099,6 +1114,7 @@ documentation site and the skills refresh was approved.
 | console-foundation | FR-console-1 to 47 | #141 #142 #143 #144 #145 #146 |
 | console-access-editor | FR-editor-1 to 33 | #148 #149 #150 #151 #152 |
 | upstream-policy | FR-policy-1 to 28 | #154 #155 #156 #157 #158 #159 |
+| upstream-policy | FR-policy-29 | none, version 1.9.1 |
 | docs-and-release | FR-docs-1 to 27 | #161 #162 #163 #164 #165 |
 | agent-skills | FR-skills-1 to 4 | #247 |
 | agent-skills | FR-skills-5 to 7 | #248 |
@@ -1118,6 +1134,7 @@ documentation site and the skills refresh was approved.
 | visual-acl-editor | FR-vacl-10 to 12 | #317 |
 | visual-acl-editor | FR-vacl-13 to 16 | #318 |
 | visual-acl-editor | FR-vacl-17 to 19 | #319 |
+| visual-acl-editor | FR-vacl-20 to 24 | none, version 1.9.1 |
 | visual-policy-advanced | FR-vadv-1 to 5 | #321 |
 | visual-policy-advanced | FR-vadv-6, 7 | #322 |
 | visual-policy-advanced | FR-vadv-8, 9 | #323 |
@@ -1125,6 +1142,7 @@ documentation site and the skills refresh was approved.
 | visual-policy-advanced | FR-vadv-12 to 14 | #325 |
 | visual-policy-advanced | FR-vadv-15 to 17 | #353 |
 | visual-policy-advanced | FR-vadv-18, 19 | #389 |
+| visual-policy-advanced | FR-vadv-20, 21 | none, version 1.9.1 |
 | docs-site | FR-site-1 to 46 | #428 #429 #430 #431 #432 |
 | readme-slim | FR-readme-1 to 11 | #433 |
 | agent-skills-refresh | FR-refresh-1 to 35 | #434 #435 #436 #437 #438 |

@@ -39,6 +39,10 @@ operator.
 
 ## Headscale
 
+Headscale 0.30 states its policy mode on a read. In the file policy mode, the console shows
+the document as read-only, and it names the policy file of the control server. Change that
+file on the control server.
+
 **A Headscale control server needs `policy.mode: "database"` for a policy write.** A
 server in the file policy mode rejects `PUT /api/v1/policy`. The daemon returns the
 message of the control server word for word:

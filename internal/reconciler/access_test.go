@@ -114,7 +114,7 @@ func forwardRules(t *testing.T, w *fakeChainWriter) []string {
 
 func TestReconcileWritesTheCompiledRuleSetOfTheConfigurationFile(t *testing.T) {
 	cfgPath := writeAccessConfig(t, "access:\n  mode: enforce\n  rules:\n    - from: alpha\n      to: beta\n", "alpha", "beta")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 	w := &fakeChainWriter{}
 	r.SetChainWriter(w)
 
@@ -137,7 +137,7 @@ func TestReconcileWritesTheCompiledRuleSetOfTheConfigurationFile(t *testing.T) {
 
 func TestReconcileClosesTheForwardChainWithADropInTheModeEnforce(t *testing.T) {
 	cfgPath := writeAccessConfig(t, "access:\n  mode: enforce\n", "alpha")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 	w := &fakeChainWriter{}
 	r.SetChainWriter(w)
 
@@ -154,7 +154,7 @@ func TestReconcileClosesTheForwardChainWithADropInTheModeEnforce(t *testing.T) {
 
 func TestReconcileClosesTheForwardChainWithALogInTheModeObserve(t *testing.T) {
 	cfgPath := writeAccessConfig(t, "access:\n  mode: observe\n", "alpha")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 	w := &fakeChainWriter{}
 	r.SetChainWriter(w)
 
@@ -179,7 +179,7 @@ func TestReconcileClosesTheForwardChainWithALogInTheModeObserve(t *testing.T) {
 // The changelog of docs/specs/spec.md records that gap.
 func TestTheReconcilerDropsARuleThatNamesATailnetTheConfigurationFileRemoved(t *testing.T) {
 	cfgPath := writeAccessConfig(t, "", "alpha")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 
 	devices := map[string]string{"alpha": device("alpha")}
 	kept := r.declaredRules([]access.Rule{
@@ -204,7 +204,7 @@ func TestTheReconcilerDropsARuleThatNamesATailnetTheConfigurationFileRemoved(t *
 
 func TestReconcileRecordsAccessWriteFailedWhenTheWriteFails(t *testing.T) {
 	cfgPath := writeAccessConfig(t, "", "alpha")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 	w := &fakeChainWriter{err: errWrite}
 	r.SetChainWriter(w)
 
@@ -225,7 +225,7 @@ func TestReconcileRecordsAccessWriteFailedWhenTheWriteFails(t *testing.T) {
 
 func TestReconcileBoundsTheChainWriteWithinOneSecond(t *testing.T) {
 	cfgPath := writeAccessConfig(t, "", "alpha")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 	r.SetChainWriter(&deadlineWriter{t: t})
 
 	if err := r.Reconcile(); err != nil {
@@ -259,7 +259,7 @@ func (w *deadlineWriter) Check(ctx context.Context, c access.Compiled) ([]string
 
 func TestShutdownRemovesTheChainsAndTheJumpRules(t *testing.T) {
 	cfgPath := writeAccessConfig(t, "", "alpha")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 	w := &fakeChainWriter{}
 	r.SetChainWriter(w)
 
@@ -275,7 +275,7 @@ func TestTheModeEnforceRemovesTheForwardAcceptRulesOfVersionZeroNine(t *testing.
 	cfgPath := writeAccessConfig(t, "access:\n  mode: enforce\n", "alpha")
 	ns := newMockNS()
 	ns.legacy = 2
-	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, ns, newMockDaemon())
 	r.SetChainWriter(&fakeChainWriter{})
 
 	if err := r.Reconcile(); err != nil {
@@ -300,7 +300,7 @@ func TestTheModeObserveKeepsTheForwardAcceptRulesOfVersionZeroNine(t *testing.T)
 	cfgPath := writeAccessConfig(t, "access:\n  mode: observe\n", "alpha")
 	ns := newMockNS()
 	ns.legacy = 2
-	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, ns, newMockDaemon())
 	r.SetChainWriter(&fakeChainWriter{})
 
 	if err := r.Reconcile(); err != nil {
@@ -318,7 +318,7 @@ func TestReconcileRecordsANamespaceThatForwards(t *testing.T) {
 	cfgPath := writeAccessConfig(t, "", "alpha")
 	ns := newMockNS()
 	ns.forwarding = "1"
-	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, ns, newMockDaemon())
 	r.SetChainWriter(&fakeChainWriter{})
 
 	if err := r.Reconcile(); err != nil {
@@ -338,7 +338,7 @@ func TestReconcileRecordsANamespaceThatForwards(t *testing.T) {
 
 func TestReconcileRecordsNoEventForANamespaceThatDoesNotForward(t *testing.T) {
 	cfgPath := writeAccessConfig(t, "", "alpha")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 	r.SetChainWriter(&fakeChainWriter{})
 
 	if err := r.Reconcile(); err != nil {
@@ -416,7 +416,7 @@ func jumpEvents(r *Reconciler) []Event {
 
 func TestTheReconcilerRecordsAnEventWhenAnotherRuleDisplacesTheJumpRule(t *testing.T) {
 	cfgPath := writeAccessConfig(t, "", "alpha")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 	_, w := hostWriter(t, 4)
 	r.SetChainWriter(w)
 
@@ -440,7 +440,7 @@ func TestTheReconcilerRecordsAnEventWhenAnotherRuleDisplacesTheJumpRule(t *testi
 
 func TestTheReconcilerRecordsNoEventWhenTheJumpRuleHeadsTheForwardChain(t *testing.T) {
 	cfgPath := writeAccessConfig(t, "", "alpha")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 	_, w := hostWriter(t, 1)
 	r.SetChainWriter(w)
 
@@ -455,7 +455,7 @@ func TestTheReconcilerRecordsNoEventWhenTheJumpRuleHeadsTheForwardChain(t *testi
 
 func TestTheReconcilerAddsTheJumpRuleAndRecordsAnEventWhenForwardHoldsNone(t *testing.T) {
 	cfgPath := writeAccessConfig(t, "", "alpha")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 	rec, w := hostWriter(t, 0)
 	r.SetChainWriter(w)
 
@@ -480,7 +480,7 @@ func TestTheReconcilerAddsTheJumpRuleAndRecordsAnEventWhenForwardHoldsNone(t *te
 
 func TestTheReconcilerRecordsTheDisplacementOncePerChangeOfPosition(t *testing.T) {
 	cfgPath := writeAccessConfig(t, "", "alpha")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 	rec, w := hostWriter(t, 4)
 	r.SetChainWriter(w)
 
@@ -510,7 +510,7 @@ func TestTheReconcilerRecordsTheDisplacementOncePerChangeOfPosition(t *testing.T
 
 func TestTheReconcilerReportsThePositionOfTheJumpRule(t *testing.T) {
 	cfgPath := writeAccessConfig(t, "", "alpha")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 	_, w := hostWriter(t, 4)
 	r.SetChainWriter(w)
 
@@ -539,7 +539,7 @@ func TestTheReconcilerWritesAMissingForwardRuleForANamespaceThatExists(t *testin
 	ns := newMockNS()
 	ns.namespaces[namespaces.GetNamespaceName("alpha")] = true
 	ns.pathWritten = []string{"nat POSTROUTING -s 10.200.0.2/30 -j MASQUERADE"}
-	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, ns, newMockDaemon())
 	r.SetChainWriter(&fakeChainWriter{})
 
 	if err := r.Reconcile(); err != nil {
@@ -563,7 +563,7 @@ func TestTheReconcilerRecordsNoEventWhenTheForwardPathIsComplete(t *testing.T) {
 	cfgPath := writeAccessConfig(t, "", "alpha")
 	ns := newMockNS()
 	ns.namespaces[namespaces.GetNamespaceName("alpha")] = true
-	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, ns, newMockDaemon())
 	r.SetChainWriter(&fakeChainWriter{})
 
 	if err := r.Reconcile(); err != nil {
@@ -577,7 +577,7 @@ func TestTheReconcilerRecordsNoEventWhenTheForwardPathIsComplete(t *testing.T) {
 func TestTheReconcilerReadsNoForwardPathForANamespaceThatIsAbsent(t *testing.T) {
 	cfgPath := writeAccessConfig(t, "", "alpha")
 	ns := newMockNS()
-	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, ns, newMockDaemon())
 	r.SetChainWriter(&fakeChainWriter{})
 
 	if err := r.Reconcile(); err != nil {
@@ -607,7 +607,7 @@ func TestReconcileRecordsNoEventForANamespaceThatForwardsForHostAccess(t *testin
 	cfgPath := writeAccessConfig(t, "host_access: true\n", "alpha")
 	ns := newMockNS()
 	ns.forwarding = "1"
-	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, ns, newMockDaemon())
 	r.SetChainWriter(&fakeChainWriter{})
 
 	if err := r.Reconcile(); err != nil {
@@ -625,7 +625,7 @@ func TestReconcileRecordsANamespaceThatDoesNotForwardForHostAccess(t *testing.T)
 	cfgPath := writeAccessConfig(t, "host_access: true\n", "alpha")
 	ns := newMockNS()
 	ns.forwarding = "0"
-	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, ns, newMockDaemon())
 	r.SetChainWriter(&fakeChainWriter{})
 
 	if err := r.Reconcile(); err != nil {
@@ -641,22 +641,16 @@ func TestReconcileRecordsANamespaceThatDoesNotForwardForHostAccess(t *testing.T)
 	}
 }
 
-func TestThePeriodicSyncActionsAreTheTwoThatEveryCycleEmits(t *testing.T) {
-	// Issue #274. `hydrascale diff` counts these apart, therefore the set is asserted here
+func TestThePeriodicSyncActionIsTheOneThatEveryCycleEmits(t *testing.T) {
+	// Issue #274. `hydrascale diff` counts this action apart, therefore the set is asserted here
 	// rather than read from the command.
-	periodic := map[ActionType]bool{
-		ActionSyncRoutes:     true,
-		ActionSyncHostAccess: true,
-	}
 	others := []ActionType{
 		ActionCreateNS, ActionDeleteNS, ActionStartDaemon, ActionStopDaemon,
 		ActionRefreshDNS, ActionTeardownHostAccess, ActionAuthDaemon,
 	}
 
-	for a := range periodic {
-		if !a.IsPeriodicSync() {
-			t.Errorf("%s reports that it is no periodic sync action", a)
-		}
+	if !ActionSyncHostAccess.IsPeriodicSync() {
+		t.Errorf("%s reports that it is no periodic sync action", ActionSyncHostAccess)
 	}
 	for _, a := range others {
 		if a.IsPeriodicSync() {
@@ -667,7 +661,7 @@ func TestThePeriodicSyncActionsAreTheTwoThatEveryCycleEmits(t *testing.T) {
 
 func TestAccessDiffChecksTheRuleSetThatATickWrites(t *testing.T) {
 	cfgPath := writeAccessConfig(t, "access:\n  mode: enforce\n  rules:\n    - from: alpha\n      to: beta\n", "alpha", "beta")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 	w := &fakeChainWriter{diffs: []string{"write chain HYDRASCALE-FWD: the host holds no chain or no marker rule"}}
 	r.SetChainWriter(w)
 
@@ -695,7 +689,7 @@ func TestAccessDiffChecksTheRuleSetThatATickWrites(t *testing.T) {
 
 func TestAccessDiffReturnsAFailedRead(t *testing.T) {
 	cfgPath := writeAccessConfig(t, "access:\n  mode: enforce\n", "alpha")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 	r.SetChainWriter(&fakeChainWriter{err: errors.New("iptables -S HYDRASCALE-FWD: exit status 4")})
 
 	if _, err := r.AccessDiff(); err == nil {
@@ -705,7 +699,7 @@ func TestAccessDiffReturnsAFailedRead(t *testing.T) {
 
 func TestAccessDiffReturnsAFailedCompile(t *testing.T) {
 	cfgPath := writeAccessConfig(t, "access:\n  mode: guess\n", "alpha")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 	w := &fakeChainWriter{}
 	r.SetChainWriter(w)
 
@@ -721,7 +715,7 @@ func TestReconcileAcceptsTheListenPortOfEachTailnet(t *testing.T) {
 	// Issue #404. The host forwards the listen port of each tailnet to its namespace, and
 	// the forward chain accepts that packet, so a peer reaches tailscaled directly.
 	cfgPath := writeAccessConfig(t, "access:\n  mode: enforce\n", "alpha")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 	w := &fakeChainWriter{}
 	r.SetChainWriter(w)
 
@@ -751,7 +745,7 @@ func TestTheReconcilerEnablesHostForwardingOnEachTickAndRecordsAChange(t *testin
 	cfgPath := writeAccessConfig(t, "", "alpha")
 	ns := newMockNS()
 	ns.hostFwdChanged = true
-	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, ns, newMockDaemon())
 	r.SetChainWriter(&fakeChainWriter{})
 
 	if err := r.Reconcile(); err != nil {
@@ -769,7 +763,7 @@ func TestTheReconcilerEnablesHostForwardingOnEachTickAndRecordsAChange(t *testin
 func TestTheReconcilerRecordsNoHostForwardingEventWhenTheValueHolds(t *testing.T) {
 	cfgPath := writeAccessConfig(t, "", "alpha")
 	ns := newMockNS()
-	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, ns, newMockDaemon())
 	r.SetChainWriter(&fakeChainWriter{})
 
 	if err := r.Reconcile(); err != nil {
@@ -788,7 +782,7 @@ func TestTheReconcilerRecordsAWriteFailedEventWhenHostForwardingFails(t *testing
 	cfgPath := writeAccessConfig(t, "", "alpha")
 	ns := newMockNS()
 	ns.hostFwdErr = errors.New("permission denied")
-	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, ns, newMockDaemon())
 	r.SetChainWriter(&fakeChainWriter{})
 
 	if err := r.Reconcile(); err != nil {
@@ -810,7 +804,7 @@ func TestTheReconcilerRecordsOneWriteFailedEventForFiveFailingTicks(t *testing.T
 	cfgPath := writeAccessConfig(t, "", "alpha")
 	ns := newMockNS()
 	ns.hostFwdErr = errors.New("read-only file system")
-	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, ns, newMockDaemon())
 	r.SetChainWriter(&fakeChainWriter{})
 
 	for i := 0; i < 5; i++ {
@@ -834,7 +828,7 @@ func TestTheReconcilerRecordsAWriteFailedEventAgainAfterTheWriteRecovers(t *test
 	cfgPath := writeAccessConfig(t, "", "alpha")
 	ns := newMockNS()
 	ns.hostFwdErr = errors.New("read-only file system")
-	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, ns, newMockDaemon())
 	r.SetChainWriter(&fakeChainWriter{})
 
 	_ = r.Reconcile()

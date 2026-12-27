@@ -17,7 +17,7 @@ import (
 func nftWriterReconciler(t *testing.T, body string, ns *mockNS) (*Reconciler, *fakeChainWriter) {
 	t.Helper()
 	cfgPath := writeAccessConfig(t, body, "alpha", "beta")
-	r := New(cfgPath, ns, newMockDaemon(), newMockRouting(), time.Second, nil, "10.200.0.0/16",
+	r := New(cfgPath, ns, newMockDaemon(), time.Second, nil, "10.200.0.0/16",
 		WithFirewallBackend(config.BackendNftables))
 	w := &fakeChainWriter{}
 	r.SetChainWriter(w)
@@ -121,7 +121,7 @@ func TestTheIptablesBackendStillReapsStaleRules(t *testing.T) {
 	ns := newMockNS()
 	ns.reapCount = 3
 	cfgPath := writeAccessConfig(t, "", "alpha")
-	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, ns, newMockDaemon())
 	r.reapStaleRules()
 	if got := eventMessages(r, "rules.reaped"); len(got) != 1 {
 		t.Errorf("rules.reaped events = %v, want one", got)
@@ -156,7 +156,7 @@ func TestTheNftablesBackendRecordsNoJumpDisplacedOverSeveralTicks(t *testing.T) 
 
 func TestTheNftablesBackendBuildsTheNftWriterAndNoIptablesWriter(t *testing.T) {
 	cfgPath := writeAccessConfig(t, "", "alpha")
-	r := New(cfgPath, &namespaces.RealManager{}, newMockDaemon(), newMockRouting(), time.Second, nil, "10.200.0.0/16",
+	r := New(cfgPath, &namespaces.RealManager{}, newMockDaemon(), time.Second, nil, "10.200.0.0/16",
 		WithFirewallBackend(config.BackendNftables))
 	if _, ok := r.access.(*access.NftWriter); !ok || r.access6 != nil {
 		t.Errorf("access = %T, access6 = %v; want the NftWriter and no IPv6 writer", r.access, r.access6)
@@ -204,7 +204,7 @@ func TestTheNftablesBackendRunsNoIptablesForwardPath(t *testing.T) {
 func TestTheNftablesBackendWritesTheNamespaceTableThroughTheManager(t *testing.T) {
 	rec := execx.NewRecorder(t)
 	m := &namespaces.RealManager{Runner: rec, FirewallBackend: config.BackendNftables}
-	r := New(writeAccessConfig(t, "", "alpha"), m, newMockDaemon(), newMockRouting(), time.Second, nil, "10.200.0.0/16",
+	r := New(writeAccessConfig(t, "", "alpha"), m, newMockDaemon(), time.Second, nil, "10.200.0.0/16",
 		WithFirewallBackend(config.BackendNftables))
 	_, nsVeth := namespaces.VethNames(namespaces.GetNamespaceName("alpha"))
 	ns := namespaces.GetNamespaceName("alpha")

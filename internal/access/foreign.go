@@ -95,11 +95,15 @@ func RefuseForwardDrops(rs nftables.Ruleset) error {
 // namespace sends to the host, and an accept in another table cannot stop it.
 const TailscaleInputChain = "ts-input"
 
-// TailscaleHookRemedies names the two ways to remove the hook of ts-input.
+// TailscaleHookRemedies names the three ways to stop the drop of ts-input. The control server
+// sends the node attribute, and tailscaled v1.98 and later then writes a return in place of
+// the drop.
 const TailscaleHookRemedies = "run tailscale set --netfilter-mode=nodivert on the host tailscaled, " +
+	"or give the host the node attribute disable-linux-cgnat-drop-rule in the policy of its tailnet, " +
 	"or set firewall_backend: iptables in Hydrascale"
 
-// TailscaleHook is a base chain on the hook input that jumps to the chain ts-input.
+// TailscaleHook is a base chain on the hook input that jumps to a chain ts-input that drops
+// traffic.
 type TailscaleHook struct {
 	Family string
 	Table  string
@@ -112,9 +116,10 @@ func (h TailscaleHook) String() string {
 }
 
 // FindTailscaleInputHooks returns each base chain of rs on the hook input, in a table other
-// than the table of the daemon, with a rule that jumps or goes to the chain ts-input. A
-// host tailscaled in the netfilter mode nodivert writes the chain and no such jump, and
-// the result is then empty. The result is sorted.
+// than the table of the daemon, with a rule that jumps or goes to a chain ts-input that
+// holds a drop rule. The result is empty in two cases. A host tailscaled in the netfilter
+// mode nodivert writes the chain and no such jump. A host tailscaled with the node attribute
+// disable-linux-cgnat-drop-rule writes the jump and no drop rule. The result is sorted.
 func FindTailscaleInputHooks(rs nftables.Ruleset) []TailscaleHook {
 	input := map[[3]string]bool{}
 	for _, c := range rs.Chains {
@@ -122,10 +127,16 @@ func FindTailscaleInputHooks(rs nftables.Ruleset) []TailscaleHook {
 			input[[3]string{c.Family, c.Table, c.Name}] = true
 		}
 	}
+	drops := map[[2]string]bool{}
+	for _, r := range rs.Rules {
+		if r.Chain == TailscaleInputChain && r.Drops() {
+			drops[[2]string{r.Family, r.Table}] = true
+		}
+	}
 	seen := map[TailscaleHook]bool{}
 	var hooks []TailscaleHook
 	for _, r := range rs.Rules {
-		if !input[[3]string{r.Family, r.Table, r.Chain}] {
+		if !input[[3]string{r.Family, r.Table, r.Chain}] || !drops[[2]string{r.Family, r.Table}] {
 			continue
 		}
 		for _, target := range r.JumpTargets() {

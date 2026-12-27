@@ -10,7 +10,7 @@ import (
 func TestMigrateAccess(t *testing.T) {
 	t.Run("records the event access.migrated with the rules that it wrote", func(t *testing.T) {
 		cfgPath := writeTestConfig(t, "alpha", "beta")
-		r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+		r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 
 		if err := r.MigrateAccess(); err != nil {
 			t.Fatalf("MigrateAccess: %v", err)
@@ -25,12 +25,12 @@ func TestMigrateAccess(t *testing.T) {
 
 	t.Run("records no event when the configuration file holds an access block", func(t *testing.T) {
 		cfgPath := writeTestConfig(t, "alpha")
-		r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+		r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 		if err := r.MigrateAccess(); err != nil {
 			t.Fatalf("the first MigrateAccess: %v", err)
 		}
 
-		second := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+		second := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 		if err := second.MigrateAccess(); err != nil {
 			t.Fatalf("the second MigrateAccess: %v", err)
 		}
@@ -41,7 +41,7 @@ func TestMigrateAccess(t *testing.T) {
 
 	t.Run("writes the backup of the configuration file", func(t *testing.T) {
 		cfgPath := writeTestConfig(t, "alpha")
-		r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+		r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 		if err := r.MigrateAccess(); err != nil {
 			t.Fatalf("MigrateAccess: %v", err)
 		}

@@ -15,7 +15,7 @@ import (
 )
 
 // SplitDNSEventConflict is the event that the daemon records when two tailnets claim one
-// split DNS domain. The losing tailnet names the event, and the message names the winner.
+// split DNS domain or one MagicDNS suffix. The losing tailnet names the event, and the message names the winner.
 const SplitDNSEventConflict = "dns.split_domain_conflict"
 
 // SplitDNSEntry holds the split DNS domains that one tailnet holds on the host, and the
@@ -308,12 +308,18 @@ func (m *Manager) syncDNS() error {
 
 	// Pass 1 claims every MagicDNS suffix and every active alias zone name, so that a
 	// MagicDNS suffix and an alias zone always beat a split domain. See FR-split-4.
+	// Two tailnets can hold one MagicDNS suffix, because Headscale 0.30 gives every new
+	// control server the suffix tailnet.internal. lostSuffix then holds the conflict message
+	// of each tailnet that does not keep the suffix. See FR-split-10.
 	owner := make(map[string]string)
+	lostSuffix := make(map[string]string)
 	for _, id := range ids {
 		peers := m.activeTailnets[id]
 		if peers.MagicDNSSuffix != "" {
 			if suffix, ok := normalizeSplitDomain(peers.MagicDNSSuffix); ok {
-				if _, taken := owner[suffix]; !taken {
+				if ownerID, taken := owner[suffix]; taken {
+					lostSuffix[id] = fmt.Sprintf("the MagicDNS suffix %s of %s is claimed by %s", suffix, id, ownerID)
+				} else {
 					owner[suffix] = id
 				}
 			}
@@ -336,7 +342,11 @@ func (m *Manager) syncDNS() error {
 
 	for _, id := range ids {
 		peers := m.activeTailnets[id]
-		entry := SplitDNSEntry{TailnetID: id}
+		entry := SplitDNSEntry{TailnetID: id, Conflict: lostSuffix[id]}
+		if entry.Conflict != "" {
+			currentConflicts[entry.Conflict] = id
+			currentDrops["host-access: "+entry.Conflict] = true
+		}
 		seen := make(map[string]bool)
 		for _, raw := range peers.SplitDNSDomains {
 			domain, ok := normalizeSplitDomain(raw)
@@ -434,6 +444,9 @@ func (m *Manager) syncDNS() error {
 		}
 	}
 
+	keepsSuffix := func(peers TailnetPeers) bool {
+		return peers.MagicDNSSuffix != "" && peers.VethGateway != "" && lostSuffix[peers.TailnetID] == ""
+	}
 	for _, id := range ids {
 		peers := m.activeTailnets[id]
 
@@ -449,7 +462,7 @@ func (m *Manager) syncDNS() error {
 			listenAddrs = append(listenAddrs, peers.VethHostIP)
 		}
 
-		if peers.MagicDNSSuffix != "" && peers.VethGateway != "" {
+		if keepsSuffix(peers) {
 			domainRoutes[peers.MagicDNSSuffix] = peers.VethGateway
 		}
 		// A split domain reaches the veth device of its tailnet, therefore a tailnet that
@@ -465,7 +478,7 @@ func (m *Manager) syncDNS() error {
 		// because it refuses a per-link domain on the loopback device. A tailnet that
 		// holds an alias zone registers the device even when the control server serves
 		// no MagicDNS suffix, so the alias zone answers on such a tailnet as well.
-		if peers.VethHost != "" && (zoneOn || (peers.MagicDNSSuffix != "" && peers.VethGateway != "") || hasSplit) {
+		if peers.VethHost != "" && (zoneOn || keepsSuffix(peers) || hasSplit) {
 			registrations = append(registrations, peers)
 		}
 	}
@@ -514,7 +527,7 @@ func (m *Manager) syncDNS() error {
 		address := peers.VethGateway
 		// The order is: MagicDNS suffix, alias zone, split DNS domains.
 		var domains []string
-		if peers.MagicDNSSuffix != "" && peers.VethGateway != "" {
+		if keepsSuffix(peers) {
 			domains = append(domains, peers.MagicDNSSuffix)
 		}
 		if zoneUp {

@@ -59,9 +59,12 @@ func (e *APIError) Error() string {
 }
 
 // TextDocument is one policy document and the ETag value that the control server returned.
+// ReadOnly states why the control server takes no write of the document. It is empty when
+// the control server takes a write, or when it states nothing about writes.
 type TextDocument struct {
-	Text string
-	ETag string
+	Text     string
+	ETag     string
+	ReadOnly string
 }
 
 // ValidateResult is the answer of the validate endpoint.
@@ -185,6 +188,12 @@ func (c *TailscaleClient) ValidatePolicy(ctx context.Context, document string) (
 	req.Header.Set("Content-Type", "application/json")
 
 	body, _, err := c.send(req, "the policy validate")
+	var apiErr *APIError
+	if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusBadRequest {
+		// The control server refuses a malformed document with status 400. Every other
+		// failure status states that it checked no document.
+		return ValidateResult{Body: apiErr.Message}, nil
+	}
 	if err != nil {
 		return ValidateResult{}, err
 	}
@@ -200,8 +209,7 @@ func (c *TailscaleClient) ValidatePolicy(ctx context.Context, document string) (
 		return ValidateResult{Passed: false, Body: body}, nil
 	}
 	// A non-2xx status reaches send, which returns an error, therefore this point holds
-	// status 200 alone. The control server states a failed assertion at status 200, and it
-	// refuses a malformed document with status 400.
+	// status 200 alone. The control server states a failed assertion at status 200.
 	message := strings.TrimSpace(answer.Message)
 	warning := message == warningMessage
 	return ValidateResult{

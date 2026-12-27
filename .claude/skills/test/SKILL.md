@@ -111,5 +111,5 @@ expect; that is usually the defect, not the test.
 
 No test writes a real iptables rule, creates a real namespace, or mounts a real overlay.
 Verify a change to host behaviour on the test host with the `verify-on-phobos` skill. A
-change to `internal/access`, `internal/namespaces`, `internal/routing`,
-`internal/hostaccess`, or the DNS overlay is not done until it runs there.
+change to `internal/access`, `internal/namespaces`, `internal/hostaccess`, or the DNS
+overlay is not done until it runs there.

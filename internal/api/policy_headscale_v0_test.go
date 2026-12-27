@@ -26,6 +26,7 @@ type fakeHeadscaleV0 struct {
 	etag     string
 	calls    []string
 	ifMatch  string
+	filePath string
 }
 
 func newFakeHeadscaleV0(t *testing.T, document, etag string) *fakeHeadscaleV0 {
@@ -46,7 +47,11 @@ func (f *fakeHeadscaleV0) serve(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"version":"0.30.0"}`)
 	case r.URL.Path == "/api/headscale/v0/policy" && r.Method == http.MethodGet:
 		w.Header().Set("ETag", f.etag)
-		body, _ := json.Marshal(map[string]any{"policy": f.document, "mode": "database", "path": ""})
+		mode := "database"
+		if f.filePath != "" {
+			mode = "file"
+		}
+		body, _ := json.Marshal(map[string]any{"policy": f.document, "mode": mode, "path": f.filePath})
 		w.Write(body)
 	case r.URL.Path == "/api/headscale/v0/policy" && r.Method == http.MethodPut:
 		dry := r.URL.Query().Get("dryRun") == "true"
@@ -83,6 +88,27 @@ func (f *fakeHeadscaleV0) called(substring string) bool {
 		}
 	}
 	return false
+}
+
+func TestGetOnePolicyStatesNoWriteWhenHeadscale030ReadsThePolicyFromAFile(t *testing.T) {
+	headscale := newFakeHeadscaleV0(t, `{"acls":[]}`, `"v0-etag"`)
+	headscale.filePath = "/etc/headscale/acl.hujson"
+	fixture := startPolicyServer(t, "http://127.0.0.1:1",
+		[]config.Tailnet{{ID: "beta", ControlURL: headscale.server.URL}},
+		map[string]secrets.Tailnet{"beta": headscaleCredential(headscale.server.URL)})
+
+	code, payload := callAccess(t, fixture.client, http.MethodGet, "/api/policy/beta", "")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body %s", code, http.StatusOK, payload)
+	}
+	var got PolicyResponse
+	decodePolicy(t, payload, &got)
+	if got.WriteAvailable {
+		t.Error("WriteAvailable is true, and the control server reads its policy from a file")
+	}
+	if !strings.Contains(got.Reason, headscale.filePath) {
+		t.Errorf("Reason = %q, want the path of the policy file", got.Reason)
+	}
 }
 
 func TestGetOnePolicyReturnsTheETagOfAHeadscale030ControlServer(t *testing.T) {

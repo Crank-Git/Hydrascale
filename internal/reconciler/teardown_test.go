@@ -41,7 +41,7 @@ func liveState(id string) map[string]*TailnetState {
 
 func TestDiffEmitsAHostAccessTeardownWhenHostAccessIsFalse(t *testing.T) {
 	cfgPath := writeHostAccessConfig(t, "corp", false)
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 
 	desired, _ := r.DesiredState()
 	actions := r.Diff(desired, liveState("corp"))
@@ -53,7 +53,7 @@ func TestDiffEmitsAHostAccessTeardownWhenHostAccessIsFalse(t *testing.T) {
 
 func TestDiffEmitsNoHostAccessTeardownWhenHostAccessIsTrue(t *testing.T) {
 	cfgPath := writeHostAccessConfig(t, "corp", true)
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 
 	desired, _ := r.DesiredState()
 	actions := r.Diff(desired, liveState("corp"))
@@ -69,7 +69,7 @@ func TestDiffEmitsNoHostAccessTeardownWhenHostAccessIsTrue(t *testing.T) {
 
 func TestDiffEmitsOneHostAccessTeardownForOneTailnet(t *testing.T) {
 	cfgPath := writeHostAccessConfig(t, "corp", false)
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 
 	var got []string
 	r.teardownHostAccess = func(nsName string, index int, infraSubnet string) error {
@@ -89,7 +89,7 @@ func TestDiffEmitsOneHostAccessTeardownForOneTailnet(t *testing.T) {
 
 func TestApplyRecordsTeardownFailedWhenTheHostAccessTeardownFails(t *testing.T) {
 	cfgPath := writeHostAccessConfig(t, "corp", false)
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 	r.teardownHostAccess = func(nsName string, index int, infraSubnet string) error {
 		return errors.New("iptables: Permission denied")
 	}
@@ -106,7 +106,7 @@ func TestApplyRecordsTeardownFailedWhenTheNamespaceDeleteFails(t *testing.T) {
 	cfgPath := writeTestConfig(t)
 	ns := newMockNS()
 	ns.deleteErr = errors.New("ip netns del: device busy")
-	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, ns, newMockDaemon())
 
 	r.Apply([]Action{{Type: ActionDeleteNS, TailnetID: "corp", NsName: "ns-corp"}})
 
@@ -123,7 +123,7 @@ func TestDeleteNamespaceRemovesTheNamesOfTheTailnetFromTheHostsFile(t *testing.T
 	ha.Sync("home", statusWithPeer("home.ts.net", "server", "100.64.1.1"), "10.200.0.6", "vh002", "10.200.0.5", "ns-home")
 
 	cfgPath := writeTestConfig(t, "home")
-	r := New(cfgPath, newMockNS(), newMockDaemon(), newMockRouting(), time.Second, ha, "10.200.0.0/16")
+	r := New(cfgPath, newMockNS(), newMockDaemon(), time.Second, ha, "10.200.0.0/16")
 
 	// The state directory removal belongs to root, so the result of executeAction depends
 	// on the user that runs the test. The hosts file is the observable result here.
@@ -159,7 +159,7 @@ func hostAccessTeardownFixture(t *testing.T) (*Reconciler, *execx.Recorder, stri
 	ha.Runner = rec
 
 	cfgPath := writeHostAccessConfig(t, "corp", false)
-	r := New(cfgPath, newMockNS(), newMockDaemon(), newMockRouting(), time.Second, ha, "10.200.0.0/16")
+	r := New(cfgPath, newMockNS(), newMockDaemon(), time.Second, ha, "10.200.0.0/16")
 	return r, rec, hostsPath
 }
 
@@ -224,7 +224,7 @@ func TestLoopRecordsRulesReapedAtStart(t *testing.T) {
 	cfgPath := writeTestConfig(t)
 	ns := newMockNS()
 	ns.reapCount = 2
-	r := newTestReconciler(cfgPath, ns, newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, ns, newMockDaemon())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

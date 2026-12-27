@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -91,9 +92,9 @@ type wireSectionsEdit struct {
 // these values are the only credential in the test suite.
 const (
 	testClientID     = "k-test-client-id"
-	testClientSecret = "tskey-client-secret-value"
+	testClientSecret = "tskey-client-secretvalue"
 	testAPIKey       = "hskey-api-key-value"
-	testAccessToken  = "tskey-access-token-value"
+	testAccessToken  = "tskey-access-tokenvalue"
 )
 
 // fakeTailscale answers the four Tailscale routes that the daemon calls.
@@ -180,6 +181,7 @@ type fakeHeadscale struct {
 	mu          sync.Mutex
 	document    string
 	checkError  string
+	checkStatus int
 	writeError  string
 	writeCalled bool
 }
@@ -197,12 +199,18 @@ func (f *fakeHeadscale) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
+	// Headscale 0.29 checks the API key of every /api request before it looks for a route,
+	// so a request with no key answers 401 and never 404.
+	if r.Header.Get("Authorization") != "Bearer "+testAPIKey {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
 
 	switch r.URL.Path {
 	case "/api/v1/policy/check":
 		if f.checkError != "" {
-			w.WriteHeader(http.StatusInternalServerError)
-			fmt.Fprintf(w, `{"code":2,"message":%q,"details":[]}`, f.checkError)
+			w.WriteHeader(cmp.Or(f.checkStatus, http.StatusBadRequest))
+			fmt.Fprintf(w, `{"code":3,"message":%q,"details":[]}`, f.checkError)
 			return
 		}
 		fmt.Fprint(w, `{}`)
@@ -571,6 +579,66 @@ func TestPolicySectionsAnAbsentSectionReturnsAnEmptyListNotNull(t *testing.T) {
 		if !strings.Contains(string(payload), want) {
 			t.Errorf("body %s does not hold %s", payload, want)
 		}
+	}
+}
+
+// The console sends the whole entry back when the operator changes one field, so the
+// response holds each field of the entry, including a field that the daemon does not name.
+func TestPolicySectionsKeepsEachFieldOfAnAclsEntryAndOfAnSshEntry(t *testing.T) {
+	fixture := startPolicyServer(t, "http://127.0.0.1:1", []config.Tailnet{{ID: "alpha"}}, nil)
+
+	document := `{
+  "acls": [{"action": "accept", "users": ["group:ops"], "ports": ["tag:db:5432"], "#note": "kept"}],
+  "ssh": [{"action": "accept", "src": ["group:ops"], "dst": ["tag:db"], "users": ["root"], "recorder": ["tag:recorder"], "enforceRecorder": true}],
+}
+`
+	req, err := json.Marshal(map[string]string{"document": document})
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	code, payload := callAccess(t, fixture.client, http.MethodPost, "/api/policy/alpha/sections", string(req))
+	if code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body %s", code, http.StatusOK, payload)
+	}
+	for _, want := range []string{
+		`"acls":[{"action":"accept","users":["group:ops"],"ports":["tag:db:5432"],"#note":"kept"}]`,
+		`"recorder":["tag:recorder"],"enforceRecorder":true`,
+	} {
+		if !strings.Contains(string(payload), want) {
+			t.Errorf("body %s does not hold %s", payload, want)
+		}
+	}
+}
+
+func TestPolicySectionsKeepsAnObjectPostureAndTheServiceApprovers(t *testing.T) {
+	const posture = `{"assertions":["node:os == 'macos'"],"onFailure":{"showAlerts":["warn-in-client"]}}`
+	doc, err := policy.Parse(`{"postures":{"posture:new":` + posture + `,"posture:old":["node:os == 'linux'"]},
+		"autoApprovers":{"services":{"svc:web":["tag:server"]}}}`)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+
+	sections, err := policySections(doc)
+	if err != nil {
+		t.Fatalf("policySections: %v", err)
+	}
+	if got := string(sections.Postures["posture:new"]); got != posture {
+		t.Errorf("the object posture = %s, want %s", got, posture)
+	}
+	if got := string(sections.Postures["posture:old"]); got != `["node:os == 'linux'"]` {
+		t.Errorf("the list posture = %s, want the list", got)
+	}
+	if got := sections.AutoApprovers.Services["svc:web"]; len(got) != 1 || got[0] != "tag:server" {
+		t.Errorf("the approvers of svc:web = %v, want tag:server", got)
+	}
+}
+
+func TestPolicySectionsRejectsAnAclsEntryWhoseSourceIsNotAList(t *testing.T) {
+	fixture := startPolicyServer(t, "http://127.0.0.1:1", []config.Tailnet{{ID: "alpha"}}, nil)
+
+	code, payload := callAccess(t, fixture.client, http.MethodPost, "/api/policy/alpha/sections", `{"document":"{\"acls\": [{\"src\": 7}]}"}`)
+	if code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d; body %s", code, http.StatusBadRequest, payload)
 	}
 }
 
@@ -1180,6 +1248,46 @@ func TestPutOnePolicyRefusesAHeadscaleDocumentThatCheckRejected(t *testing.T) {
 	}
 }
 
+func TestValidateReturnsHTTP502AndNoRejectionWhenTheHeadscaleControlServerChecksNothing(t *testing.T) {
+	headscale := newFakeHeadscale(t, "{}")
+	headscale.mu.Lock()
+	headscale.checkError = "loading users: database is locked"
+	headscale.checkStatus = http.StatusInternalServerError
+	headscale.mu.Unlock()
+	fixture := startPolicyServer(t, "http://127.0.0.1:1",
+		[]config.Tailnet{{ID: "beta", ControlURL: headscale.server.URL}},
+		map[string]secrets.Tailnet{"beta": headscaleCredential(headscale.server.URL)})
+
+	code, payload := callAccess(t, fixture.client, http.MethodPost, "/api/policy/beta/validate", `{"document":"{}"}`)
+	if code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want %d; body %s", code, http.StatusBadGateway, payload)
+	}
+	if !strings.Contains(string(payload), "database is locked") {
+		t.Errorf("the body %s does not state the reason", payload)
+	}
+}
+
+func TestThePolicyListStatesARejectedCredentialAfterHeadscaleRefusesTheAPIKey(t *testing.T) {
+	headscale := newFakeHeadscale(t, "{}")
+	cred := headscaleCredential(headscale.server.URL)
+	cred.HeadscaleAPIKey = "TESTVALUE-another-key"
+	fixture := startPolicyServer(t, "http://127.0.0.1:1",
+		[]config.Tailnet{{ID: "beta", ControlURL: headscale.server.URL}},
+		map[string]secrets.Tailnet{"beta": cred})
+
+	code, payload := callAccess(t, fixture.client, http.MethodPost, "/api/policy/beta/validate", `{"document":"{}"}`)
+	if code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want %d; body %s", code, http.StatusBadGateway, payload)
+	}
+
+	_, payload = callAccess(t, fixture.client, http.MethodGet, "/api/policy", "")
+	var list PolicyListResponse
+	decodePolicy(t, payload, &list)
+	if len(list.Tailnets) != 1 || list.Tailnets[0].CredentialState != CredentialRejected {
+		t.Errorf("the list = %+v, want one tailnet with the state %q", list.Tailnets, CredentialRejected)
+	}
+}
+
 func TestPutOnePolicyRecordsThePolicyPushedEvent(t *testing.T) {
 	tailscale := newFakeTailscale(t, "{}", `W/"1"`)
 	fixture := startPolicyServer(t, tailscale.server.URL,
@@ -1564,7 +1672,7 @@ func TestThePolicyRowStatesARejectedCredentialForADeviceAuthenticationKey(t *tes
 	// and the control server answered the token request with HTTP 401.
 	cred := secrets.Tailnet{
 		TailscaleOAuthClientID:     "khjuWjCNTRL",
-		TailscaleOAuthClientSecret: "tskey-auth-khjuWjCNTRL-abcdefghijklmnop",
+		TailscaleOAuthClientSecret: "tskey-auth-khjuWjCNTRLabcdef",
 	}
 
 	row := policyRow("jbones", KindTailscale, cred, "")
@@ -1586,7 +1694,7 @@ func TestThePolicyRowStatesARejectedCredentialForADeviceAuthenticationKey(t *tes
 func TestThePolicyRowStatesAUsableCredentialForAnOAuthClientSecret(t *testing.T) {
 	cred := secrets.Tailnet{
 		TailscaleOAuthClientID:     "khjuWjCNTRL",
-		TailscaleOAuthClientSecret: "tskey-client-khjuWjCNTRL-abcdefghijklmnop",
+		TailscaleOAuthClientSecret: "tskey-client-khjuWjCNTRLabcdef",
 	}
 
 	row := policyRow("jbones", KindTailscale, cred, "")
@@ -1615,7 +1723,7 @@ func TestThePolicyRowStatesARejectionThatTheControlServerReported(t *testing.T) 
 	// states that the credential works for no request.
 	cred := secrets.Tailnet{
 		TailscaleOAuthClientID:     "khjuWjCNTRL",
-		TailscaleOAuthClientSecret: "tskey-client-khjuWjCNTRL-abcdefghijklmnop",
+		TailscaleOAuthClientSecret: "tskey-client-khjuWjCNTRLabcdef",
 	}
 
 	row := policyRow("jbones", KindTailscale, cred, "API token invalid")

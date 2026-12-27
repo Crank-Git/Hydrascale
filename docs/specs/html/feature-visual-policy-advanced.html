@@ -225,6 +225,11 @@ body.rv-open .layout { padding-right:21rem; }
 </li>
 </ul>
 <p>exit node's approver list through the row.</p>
+<ul>
+<li><strong>FR-vadv-21</strong> — The auto-approvers section shows one row per <code>services</code> entry with its
+</li>
+</ul>
+<p>approver list, and the row is read-only.</p>
 <h4 id="visual-policy-advanced-node-attributes">Node attributes</h4>
 <ul>
 <li><strong>FR-vadv-8</strong> — The node attributes section shows one row per <code>nodeAttrs</code> entry: its
@@ -242,6 +247,11 @@ body.rv-open .layout { padding-right:21rem; }
 </li>
 </ul>
 <p>and its expression.</p>
+<ul>
+<li><strong>FR-vadv-20</strong> — A <code>postures</code> entry is a list of assertions, or an object that holds the
+</li>
+</ul>
+<p>list in the field <code>assertions</code>. The section reads both forms. An edit keeps the form of the entry and each other field, for example <code>onFailure</code>. An entry of any other form is read-only.</p>
 <ul>
 <li><strong>FR-vadv-11</strong> — On a control server that does not support <code>postures</code> (Headscale,
 </li>
@@ -271,7 +281,7 @@ body.rv-open .layout { padding-right:21rem; }
 <li><strong>FR-vadv-17</strong> — The result region states the message of the control server for a
 </li>
 </ul>
-<p>Headscale tailnet.</p>
+<p>Headscale tailnet. FR-vadv-16 applies to that tailnet also.</p>
 <ul>
 <li><strong>FR-vadv-18</strong> — A warning of the control server keeps Push available.
 </li>
@@ -380,7 +390,7 @@ body.rv-open .layout { padding-right:21rem; }
 <li>The console reads the status of the validate answer to separate the two conditions
 </li>
 </ul>
-<p>(FR-vadv-16). Status 200 with the message <code>test(s) failed</code> names a failed assertion. A status outside the 2xx range names a document error.</p>
+<p>(FR-vadv-16). Status 200 with the message <code>test(s) failed</code> names a failed assertion. Status 400 names a document error. Every other status outside the 2xx range states that the control server checked no document, and the result region then names no rejection.</p>
 <ul>
 <li>A warning keeps Push available (FR-vadv-18). Status 200 with the message
 </li>
@@ -392,10 +402,10 @@ body.rv-open .layout { padding-right:21rem; }
 </ul>
 <p>the control server word for word (FR-vadv-19).</p>
 <ul>
-<li>A Headscale control server answers the check route with an empty body. That answer holds
+<li>A Headscale control server also separates the two conditions (FR-vadv-17). Headscale 0.29
 </li>
 </ul>
-<p>no signal that separates the two conditions (FR-vadv-17). That tailnet keeps the message of the control server alone.</p>
+<p>starts the message of a failed assertion with <code>test(s) failed</code>. Headscale 0.30 lists each failed assertion in <code>details.failedTests</code>. Neither version states a warning.</p>
 <ul>
 <li>This rule limits the edge case "The operator pushes a policy that locks this host out"
 </li>

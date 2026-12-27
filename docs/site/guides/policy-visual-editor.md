@@ -21,11 +21,15 @@ holds.
 - **Groups**, **Hosts**, **Tag owners**, and **IP sets** hold the named sets that a rule
   refers to.
 - **Rules** holds the reachability matrix and the rule list. A filled square in the
-  matrix marks an allowed path, in the same visual language as the Access view.
+  matrix marks an allowed path, in the same visual language as the Access view. If the
+  document holds no `acls` section and no `grants` section, the control server allows every
+  path, and the view states it. **Write the default as a rule** adds that rule to the
+  document, and the matrix then takes a click. A square with an outline marks a path that a
+  device posture or a router limits, and the rule list names the limit.
 - **SSH access** holds the SSH rules. Each SSH rule has a source, a destination, a user
   list, and an action. An SSH rule grants an SSH connection or checks it.
-- **Auto-approvers** holds the routes and the exit node that the control server approves
-  with no operator step.
+- **Auto-approvers** holds the routes, the exit node, and the services that the control
+  server approves with no operator step.
 - **Node attributes** holds the `nodeAttrs` entries of the document. Each entry has a
   target list and an attribute list.
 - **Postures** holds the device posture definitions that a check rule refers to.
@@ -71,11 +75,11 @@ text.
 
 Click **Auto-approvers**. The section lists one row per route CIDR, and one row for
 the exit node, each with its approver list. A "New route CIDR" field and an **Add a
-route** button sit below the list.
+route** button sit below the list. If the document holds service approvers, the section
+lists one read-only row per service. Change a service in the Text editor.
 
-> **Known limitation:** This review found that **Add a route** does not stage a route.
-> The console shows an error and disables the Visual tab until the page reloads. Add a
-> route through the Text editor instead.
+To add a route, type its CIDR into the field and click **Add a route**. The console adds a
+row for the route. The new route has no approver, so click **Add member** in that row next.
 
 ## 4. Read the Node attributes section
 
@@ -83,9 +87,8 @@ Click **Node attributes**. The section lists one row per entry, each with a targ
 list and an attribute list. A "New entry" row, with a **Target** field, an
 **Attribute** field, and an **Add** button, sits below the list.
 
-> **Known limitation:** This review found that **Add** does not stage a node
-> attributes entry, and the console shows no error. Add a node attributes entry
-> through the Text editor instead.
+To add an entry, type a target and an attribute, then click **Add**. The console adds a row
+for the entry. It adds no row when one of the two fields is empty.
 
 ## 5. Add a posture
 
@@ -96,6 +99,9 @@ an **Add** button, sits below the list.
 Type a name into **name** and an expression into **expression**. Click **Add**. The
 console adds a row for the new posture, and the Postures count increases by one. Click
 **Discard** to remove the staged posture and return the document to its original text.
+
+The section reads the list form and the object form of a posture. An edit keeps the form of
+the entry, and it keeps the other fields of an object, for example `onFailure`.
 
 ## 6. Add a test and run it
 

@@ -28,7 +28,7 @@ func TestReconcileHostFileCheck(t *testing.T) {
 		}
 
 		cfgPath := writeTestConfig(t, "alpha")
-		r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+		r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 		r.SetHostFileMonitor(dns.NewHostFileMonitor(hostPath))
 
 		if err := r.Reconcile(); err != nil {
@@ -73,7 +73,7 @@ func TestReconcileHostFileCheck(t *testing.T) {
 		}
 
 		cfgPath := writeTestConfig(t, "alpha")
-		r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+		r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 		r.SetHostFileMonitor(dns.NewHostFileMonitor(hostPath))
 
 		for i := 0; i < 3; i++ {
@@ -90,7 +90,7 @@ func TestReconcileHostFileCheck(t *testing.T) {
 		hostPath := filepath.Join(t.TempDir(), "resolv.conf")
 
 		cfgPath := writeTestConfig(t, "alpha")
-		r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+		r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 		r.SetHostFileMonitor(dns.NewHostFileMonitor(hostPath))
 
 		if err := r.Reconcile(); err != nil {

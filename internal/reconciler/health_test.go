@@ -33,7 +33,7 @@ func TestActualStateReportsTheHealthWordOfEachBackendState(t *testing.T) {
 		ns.namespaces["ns-alpha"] = true
 		dm := newMockDaemon()
 		dm.backendState = map[string]string{"alpha": state}
-		r := newTestReconciler(cfgPath, ns, dm, newMockRouting())
+		r := newTestReconciler(cfgPath, ns, dm)
 
 		actual, err := r.ActualState()
 		if err != nil {
@@ -52,7 +52,7 @@ func TestActualStateMarksTheDaemonDownWhenTheStatusQueryFails(t *testing.T) {
 	ns.namespaces["ns-alpha"] = true
 	dm := newMockDaemon()
 	dm.healthErr = errors.New("status failed")
-	r := newTestReconciler(cfgPath, ns, dm, newMockRouting())
+	r := newTestReconciler(cfgPath, ns, dm)
 
 	actual, _ := r.ActualState()
 	if got := actual["alpha"]; got.DaemonHealthy || got.Health != "" {
@@ -66,7 +66,7 @@ func TestFiveTicksWithNeedsLoginStartNoRestart(t *testing.T) {
 	ns.namespaces["ns-alpha"] = true
 	dm := newMockDaemon()
 	dm.backendState = map[string]string{"alpha": "NeedsLogin"}
-	r := newTestReconciler(cfgPath, ns, dm, newMockRouting())
+	r := newTestReconciler(cfgPath, ns, dm)
 	r.SetChainWriter(&fakeChainWriter{})
 
 	for i := 0; i < 5; i++ {
@@ -84,7 +84,7 @@ func TestFiveTicksWithNeedsLoginStartNoRestart(t *testing.T) {
 
 func TestAFailedStatusQueryStillRestartsTailscaled(t *testing.T) {
 	cfgPath := writeTestConfig(t, "sick")
-	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon(), newMockRouting())
+	r := newTestReconciler(cfgPath, newMockNS(), newMockDaemon())
 	desired, _ := r.DesiredState()
 	actual := map[string]*TailnetState{
 		"sick": {ID: "sick", NsName: "ns-sick", NsExists: true, DaemonHealthy: false},
@@ -101,7 +101,7 @@ func TestNeedsLoginWithFailedForwardingNamesTheSysctl(t *testing.T) {
 	ns.hostFwdErr = errors.New("permission denied")
 	dm := newMockDaemon()
 	dm.backendState = map[string]string{"alpha": "NeedsLogin"}
-	r := newTestReconciler(cfgPath, ns, dm, newMockRouting())
+	r := newTestReconciler(cfgPath, ns, dm)
 	r.SetChainWriter(&fakeChainWriter{})
 
 	for i := 0; i < 3; i++ {
@@ -129,7 +129,7 @@ func TestNeedsLoginWithWorkingForwardingNamesNoSysctl(t *testing.T) {
 	ns.namespaces["ns-alpha"] = true
 	dm := newMockDaemon()
 	dm.backendState = map[string]string{"alpha": "NeedsLogin"}
-	r := newTestReconciler(cfgPath, ns, dm, newMockRouting())
+	r := newTestReconciler(cfgPath, ns, dm)
 	r.SetChainWriter(&fakeChainWriter{})
 	_ = r.Reconcile()
 	for _, e := range r.Events() {
@@ -146,7 +146,7 @@ func TestAStartingTailnetWithFailedForwardingNamesTheSysctl(t *testing.T) {
 	ns.hostFwdErr = errors.New("permission denied")
 	dm := newMockDaemon()
 	dm.backendState = map[string]string{"alpha": "NoState"}
-	r := newTestReconciler(cfgPath, ns, dm, newMockRouting())
+	r := newTestReconciler(cfgPath, ns, dm)
 	r.SetChainWriter(&fakeChainWriter{})
 
 	for i := 0; i < 3; i++ {
@@ -174,7 +174,7 @@ func TestAStartingTailnetWithWorkingForwardingRecordsNoEvent(t *testing.T) {
 	ns.namespaces["ns-alpha"] = true
 	dm := newMockDaemon()
 	dm.backendState = map[string]string{"alpha": "NoState"}
-	r := newTestReconciler(cfgPath, ns, dm, newMockRouting())
+	r := newTestReconciler(cfgPath, ns, dm)
 	r.SetChainWriter(&fakeChainWriter{})
 	_ = r.Reconcile()
 	for _, e := range r.Events() {

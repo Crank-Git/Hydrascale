@@ -9,7 +9,7 @@ require (
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/miekg/dns v1.1.74
 	github.com/spf13/cobra v1.8.1
-	github.com/tailscale/hujson v0.0.0-20261208193648-91791f591629
+	github.com/tailscale/hujson v0.0.0-20261214173757-8cf2fc3ee7af
 	gopkg.in/yaml.v3 v3.0.1
 )
 

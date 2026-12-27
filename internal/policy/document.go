@@ -85,6 +85,7 @@ type SSHRule struct {
 type AutoApprovers struct {
 	Routes   map[string][]string `json:"routes,omitempty"`
 	ExitNode []string            `json:"exitNode,omitempty"`
+	Services map[string][]string `json:"services,omitempty"`
 }
 
 // Groups returns every group and its member list.
@@ -105,7 +106,7 @@ func (d *Document) SSH() ([]SSHRule, error) {
 	return readList[SSHRule](d, "ssh")
 }
 
-// AutoApprovers returns the routes map and the exit node list.
+// AutoApprovers returns the routes map, the exit node list, and the services map.
 // AutoApprovers returns a zero-value AutoApprovers when the document holds no
 // autoApprovers section.
 func (d *Document) AutoApprovers() (AutoApprovers, error) {

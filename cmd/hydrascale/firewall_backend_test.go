@@ -115,7 +115,8 @@ func tsInputRuleset(withJump bool) execx.Result {
 	}
 	return execx.Result{Output: []byte(`{"nftables":[{"table":{"family":"ip","name":"filter"}},` +
 		`{"chain":{"family":"ip","table":"filter","name":"INPUT","type":"filter","hook":"input","prio":0,"policy":"accept"}},` +
-		`{"chain":{"family":"ip","table":"filter","name":"ts-input"}}` + jump + `]}`)}
+		`{"chain":{"family":"ip","table":"filter","name":"ts-input"}},` +
+		`{"rule":{"family":"ip","table":"filter","chain":"ts-input","handle":8,"expr":[{"drop":null}]}}` + jump + `]}`)}
 }
 
 func hostAccessConfig(hostAccess bool) *config.Config {
@@ -168,6 +169,7 @@ func TestCheckFirewallBackendReportsTheForwardDropAndTheTsInputHookInOneRefusal(
 		`{"chain":{"family":"ip","table":"filter","name":"FORWARD","type":"filter","hook":"forward","prio":0,"policy":"drop"}},` +
 		`{"chain":{"family":"ip","table":"filter","name":"INPUT","type":"filter","hook":"input","prio":0,"policy":"accept"}},` +
 		`{"chain":{"family":"ip","table":"filter","name":"ts-input"}},` +
+		`{"rule":{"family":"ip","table":"filter","chain":"ts-input","handle":8,"expr":[{"drop":null}]}},` +
 		`{"rule":{"family":"ip","table":"filter","chain":"INPUT","handle":9,"expr":[{"jump":{"target":"ts-input"}}]}}]}`)}
 	err := checkHookWith(t, ruleset, hostAccessConfig(true))
 	if err == nil {

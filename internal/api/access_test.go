@@ -466,7 +466,7 @@ func TestTheStatusResponseCarriesThePositionOfTheJumpRule(t *testing.T) {
 
 func TestTheStatusResponseReportsANullJumpPositionOnTheNftablesBackend(t *testing.T) {
 	cfgPath := writeAccessConfig(t, &access.RuleSet{Mode: access.ModeEnforce}, "alpha")
-	r := reconciler.New(cfgPath, newMockNS(), newMockDaemon(), &mockRouting{}, time.Second, nil, "10.200.0.0/16",
+	r := reconciler.New(cfgPath, newMockNS(), newMockDaemon(), time.Second, nil, "10.200.0.0/16",
 		reconciler.WithFirewallBackend(config.BackendNftables))
 	_, client, cleanup := startTestServer(t, r)
 	defer cleanup()
@@ -478,7 +478,7 @@ func TestTheStatusResponseReportsANullJumpPositionOnTheNftablesBackend(t *testin
 }
 
 func TestNoAccessResponseBodyHoldsAnAuthKey(t *testing.T) {
-	const authKey = "tskey-auth-kNotARealKey-000000000000"
+	const authKey = "tskey-auth-kNotARealKey000000"
 
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.yaml")
@@ -591,7 +591,7 @@ func TestTheStatusResponseCarriesTheFirewallBackend(t *testing.T) {
 		cfgPath := writeAccessConfig(t, &access.RuleSet{Mode: access.ModeEnforce}, "alpha")
 		r := newTestReconciler(cfgPath)
 		if tc.option != "" {
-			r = reconciler.New(cfgPath, newMockNS(), newMockDaemon(), &mockRouting{}, time.Second, nil, "10.200.0.0/16",
+			r = reconciler.New(cfgPath, newMockNS(), newMockDaemon(), time.Second, nil, "10.200.0.0/16",
 				reconciler.WithFirewallBackend(tc.option))
 		}
 		_, client, cleanup := startTestServer(t, r)

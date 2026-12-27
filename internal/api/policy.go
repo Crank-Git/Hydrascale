@@ -98,7 +98,14 @@ func (s *Server) handlePolicyRead(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// The ETag value is empty for Headscale 0.29, which serves /api/v1 alone.
-		writeJSON(w, PolicyResponse{ID: target.id, Kind: target.kind, Document: document.Text, ETag: document.ETag, WriteAvailable: true})
+		writeJSON(w, PolicyResponse{
+			ID:             target.id,
+			Kind:           target.kind,
+			Document:       document.Text,
+			ETag:           document.ETag,
+			WriteAvailable: document.ReadOnly == "",
+			Reason:         document.ReadOnly,
+		})
 		return
 	}
 
@@ -316,20 +323,19 @@ func (s *Server) handlePolicySections(w http.ResponseWriter, r *http.Request) {
 }
 
 // policySections reads every named section of doc, plus the list of opaque top-level
-// keys and the list of named section keys that the document holds. Groups, ACLs, SSH, and AutoApprovers use the typed accessors of #310; a section
-// FR-model-2 names with no typed accessor yet is read from the raw top-level key, so
-// that the response holds every section the plan promises to the sibling issues.
+// keys and the list of named section keys that the document holds. Groups and
+// AutoApprovers use the typed accessors of #310; every other section is read from the raw
+// top-level key. The typed accessors of the acls and ssh sections check the type of each
+// field alone, because a typed entry drops a field that it does not name.
 func policySections(doc *policy.Document) (PolicySectionsResponse, error) {
 	groups, err := doc.Groups()
 	if err != nil {
 		return PolicySectionsResponse{}, err
 	}
-	acls, err := doc.ACLs()
-	if err != nil {
+	if _, err := doc.ACLs(); err != nil {
 		return PolicySectionsResponse{}, err
 	}
-	ssh, err := doc.SSH()
-	if err != nil {
+	if _, err := doc.SSH(); err != nil {
 		return PolicySectionsResponse{}, err
 	}
 	autoApprovers, err := doc.AutoApprovers()
@@ -347,12 +353,12 @@ func policySections(doc *policy.Document) (PolicySectionsResponse, error) {
 		Hosts:         map[string]string{},
 		TagOwners:     map[string][]string{},
 		IPSets:        map[string][]string{},
-		ACLs:          emptyIfNilACLs(acls),
+		ACLs:          []json.RawMessage{},
 		Grants:        []json.RawMessage{},
-		SSH:           emptyIfNilSSH(ssh),
+		SSH:           []json.RawMessage{},
 		AutoApprovers: autoApprovers,
 		NodeAttrs:     []json.RawMessage{},
-		Postures:      map[string][]string{},
+		Postures:      map[string]json.RawMessage{},
 		Tests:         []json.RawMessage{},
 		SSHTests:      []json.RawMessage{},
 	}
@@ -365,7 +371,13 @@ func policySections(doc *policy.Document) (PolicySectionsResponse, error) {
 	if err := unmarshalSection(raw, "ipsets", &response.IPSets); err != nil {
 		return PolicySectionsResponse{}, err
 	}
+	if err := unmarshalSection(raw, "acls", &response.ACLs); err != nil {
+		return PolicySectionsResponse{}, err
+	}
 	if err := unmarshalSection(raw, "grants", &response.Grants); err != nil {
+		return PolicySectionsResponse{}, err
+	}
+	if err := unmarshalSection(raw, "ssh", &response.SSH); err != nil {
 		return PolicySectionsResponse{}, err
 	}
 	if err := unmarshalSection(raw, "nodeAttrs", &response.NodeAttrs); err != nil {
@@ -405,10 +417,10 @@ func policySections(doc *policy.Document) (PolicySectionsResponse, error) {
 
 // unmarshalSection decodes raw[name] into dst when the document holds that key. dst
 // keeps its zero value, an empty map or an empty list, when the document holds no such
-// key, per FR-model-6.
+// key or holds null, per FR-model-6.
 func unmarshalSection(raw map[string]json.RawMessage, name string, dst interface{}) error {
 	value, ok := raw[name]
-	if !ok {
+	if !ok || string(value) == "null" {
 		return nil
 	}
 	if err := json.Unmarshal(value, dst); err != nil {
@@ -422,20 +434,6 @@ func emptyIfNil(groups map[string][]string) map[string][]string {
 		return map[string][]string{}
 	}
 	return groups
-}
-
-func emptyIfNilACLs(acls []policy.ACLRule) []policy.ACLRule {
-	if acls == nil {
-		return []policy.ACLRule{}
-	}
-	return acls
-}
-
-func emptyIfNilSSH(rules []policy.SSHRule) []policy.SSHRule {
-	if rules == nil {
-		return []policy.SSHRule{}
-	}
-	return rules
 }
 
 // handlePolicySectionsEdit serves POST /api/policy/{id}/sections/edit.
@@ -631,25 +629,16 @@ func (req PolicySectionsEditRequest) validateAutoApproverExitNodeOp() error {
 }
 
 // validate returns the result of the validate route of the control server.
-// target names the tailnet and document holds the text to check.
+// target names the tailnet and document holds the text to check. validate returns an error,
+// and no result, when the control server did not check the document.
 func (s *Server) validate(ctx context.Context, target policyTarget, document string) (PolicyValidateResponse, error) {
+	var result policy.ValidateResult
+	var err error
 	if target.kind == KindHeadscale {
-		// The Headscale check route answers with an empty body and status 200 when it
-		// accepts the document, therefore the error is the whole result.
-		// CheckPolicyResponse holds no field, per .claude/rules/external-apis.md. This path
-		// holds no signal that separates a failed assertion from a document error, so it
-		// leaves TestsFailed false and the console states the message of the control
-		// server, per FR-vadv-17.
-		if err := s.headscaleClient(target).Check(ctx, document); err != nil {
-			if errors.Is(err, policy.ErrHeadscaleNoPolicyRoute) {
-				return PolicyValidateResponse{}, err
-			}
-			return PolicyValidateResponse{Passed: false, Result: err.Error()}, nil
-		}
-		return PolicyValidateResponse{Passed: true}, nil
+		result, err = s.headscaleClient(target).Check(ctx, document)
+	} else {
+		result, err = s.tailscaleClient(target).ValidatePolicy(ctx, document)
 	}
-
-	result, err := s.tailscaleClient(target).ValidatePolicy(ctx, document)
 	if err != nil {
 		return PolicyValidateResponse{}, err
 	}
@@ -749,7 +738,7 @@ func controlServerKind(cfg *config.Config, tn config.Tailnet) string {
 // policyRow returns one row of GET /api/policy for a tailnet.
 // The write availability of a Headscale tailnet states that the daemon holds the
 // credential. The daemon learns the policy mode of that control server from the answer to
-// a write, because the control server exposes no route that states the mode.
+// a read on Headscale 0.30, and from the answer to a write on Headscale 0.29.
 // rejection carries the message of the last call that the control server refused for this
 // tailnet, and it is empty when no call was refused.
 func policyRow(id, kind string, cred secrets.Tailnet, rejection string) PolicyTailnet {

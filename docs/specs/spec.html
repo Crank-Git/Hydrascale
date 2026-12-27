@@ -179,7 +179,7 @@ body.rv-open .layout { padding-right:21rem; }
 <li><a href="html/feature-nftables-backend.html">The native nftables backend — the daemon writes its firewall rules with nft</a></li>
 </ul></aside>
 <main>
-<p class="meta"><span class="badge">approved</span> &nbsp; created 2026-08-04 &nbsp; rendered 2026-12-13</p>
+<p class="meta"><span class="badge">approved</span> &nbsp; created 2026-08-04 &nbsp; rendered 2026-12-26</p>
 <h1>Hydrascale v1.0</h1>
 <h1 id="hydrascale-v1-0">Hydrascale v1.0</h1>
 <h2 id="overview">Overview</h2>
@@ -213,6 +213,7 @@ body.rv-open .layout { padding-right:21rem; }
 <tr><td>reconcile</td><td>verb</td><td>To compare the live host against the configuration and to act on the difference.</td><td>sync, refresh, update</td></tr>
 <tr><td>security audit</td><td>noun</td><td>The written review of the code that Epic 2 produces.</td><td>pentest, review, assessment</td></tr>
 <tr><td>finding</td><td>noun</td><td>One defect that the security audit records.</td><td>issue, bug, vulnerability</td></tr>
+<tr><td>vulnerability</td><td>noun</td><td>A defect that gives a person access or control that the documentation does not state. A published advisory can name one in a dependency.</td><td>hole, exploit, weakness</td></tr>
 <tr><td>brand asset</td><td>noun</td><td>One design token file, icon, or logo that the console uses.</td><td>branding, design file, resource</td></tr>
 <tr><td>overlay mount</td><td>noun</td><td>The OverlayFS mount that the daemon places on <code>/etc</code> inside a namespace.</td><td>shield, DNS shield, overlay hack</td></tr>
 <tr><td>test host</td><td>noun</td><td>The machine at <code>phobos</code> that verifies a change against a real kernel.</td><td>staging, dev box, lab machine</td></tr>
@@ -547,6 +548,11 @@ secrets_file: /etc/hydrascale/secrets.yaml</code></pre>
 </li>
 </ul>
 <p>view, and each conflict as a critical alert that names both tailnets.</p>
+<ul>
+<li><strong>FR-split-10.</strong> One MagicDNS suffix is held by one tailnet. The first tailnet in the
+</li>
+</ul>
+<p>sorted order of the identifiers keeps a suffix that two tailnets hold. The daemon registers the suffix for that tailnet alone, and it records the conflict for the other tailnet as FR-split-8 and FR-split-9 state. The alias zone of the other tailnet stays.</p>
 <p>The requirements of this section are not yet bound to an issue, so the issue map counts them not.</p>
 <h2 id="environments-config">Environments &amp; config</h2>
 <div class="table-wrap"><table>
@@ -886,6 +892,16 @@ secrets_file: /etc/hydrascale/secrets.yaml</code></pre>
 <tr><td>2026-12-13</td><td>1</td><td><strong>Decision: the operator answered the nine open questions of Epic 18 with "Accept all".</strong> The answers are: the key is <code>firewall_backend</code>; the filter chains have the priority <code>-10</code>; the minimum versions <code>nft</code> 0.9.8 and Linux 5.10 are provisional, and sub-issue A measures the real floor on the test host; a change of the key takes effect at a restart only; a failed preflight check of the <code>nftables</code> backend stops the daemon, with no fallback to <code>iptables</code>; the event <code>access.tailscaled_mode</code> only records and does not stop a namespace; the three new events are <code>access.foreign_drop</code>, <code>access.tailscaled_mode</code>, and <code>access.backend_switched</code>; the daemon reports a foreign table only for the policy <code>drop</code>; the console shows the backend as one line in the access view. <code>features/19-nftables-backend.md</code> states each answer as a decision. The feature file also states five points that the check against the code found: the port match of a local rule, the IPv6 match of the upstream guard, the replacement of <code>ReapStaleRules</code> and <code>RemoveLegacyForwardRules</code>, the <code>return</code> rule for a packet that touches no namespace device, and the IPv4-only DNS accept.</td></tr>
 <tr><td>2026-12-13</td><td>1</td><td><strong>Gate: the test host matrix of Epic 18 passes on <code>mars</code>.</strong> Cells 1, 2, and 4 pass checks 1 to 5. Check 6 of cell 2 fails while the stale <code>-P FORWARD DROP</code> stays, and passes after <code>iptables -P FORWARD ACCEPT</code>. Cell 3 refuses to start with the foreign drop message of FR-nft-71. The restart on <code>iptables</code>, the switch to <code>nftables</code>, the events, and the console line <code>backend</code> pass. <code>features/19-nftables-backend.md</code> records the results and moves to status built.</td></tr>
 <tr><td>2026-12-13</td><td>1</td><td><strong>The documentation for release 1.9.0.</strong> The upgrade page gains the section Upgrade to version 1.9.0: the <code>tailscaled</code> minimum 1.104.4, the move of each auth key to the secrets file, the new unit file from <code>hydrascale install</code>, and the steps before <code>firewall_backend: nftables</code>. The networking page and the requirements page state that the daemon sets <code>net.ipv4.ip_forward</code> on each tick (issue #494). The troubleshooting page states that <code>hydrascale serve</code> creates the control socket directory (issue #508). The local rules page, the uninstall page, the Headscale page, the home page, the README, and <code>contrib/example-config.yaml</code> state the new behaviour.</td></tr>
+<tr><td>2026-12-26</td><td>1</td><td><strong>Decision: the repository gains a security policy, Dependabot, and CodeQL.</strong> The operator chose GitHub private vulnerability reporting as the only channel, and <code>SECURITY.md</code> states it. The continuous integration workflow now also runs each week, so <code>govulncheck</code> reads new advisories while no commit arrives (extends FR-fix-18). <code>.github/workflows/codeql.yml</code> analyzes the Go code, the console JavaScript, and the workflows. <code>.github/dependabot.yml</code> opens grouped version updates into <code>dev</code>. A Dependabot security update always targets <code>main</code>, so the operator changes its base to <code>dev</code>. The operator chose to put these files into <code>main</code> at the next release. New term: vulnerability.</td></tr>
+<tr><td>2026-12-26</td><td>1</td><td><strong>Correction: the Headscale version probe carries the API key.</strong> FR-policy-22 stated that the probe carries no credential, and that Headscale 0.29 answers it with HTTP 404. Headscale 0.29 checks the key of each <code>/api</code> request before it looks for a route, so it answers HTTP 401 to a probe with no key. Version 1.9.0 therefore reads, validates, and writes no policy on Headscale 0.29. Measured with the released binaries of Headscale v0.29.9 and v0.30.0-beta.1. The test servers now check the key.</td></tr>
+<tr><td>2026-12-26</td><td>1</td><td><strong>The visual editor keeps each field of a rule, and it states the default of a document with no rule section.</strong> An edit of an <code>acls</code> entry or an <code>ssh</code> entry dropped each field that the daemon does not name. FR-vacl-21 and FR-vacl-22 state the correct behaviour. The Empty document state claimed that nothing can reach anything, but a control server allows every path when the document holds no <code>acls</code> key and no <code>grants</code> key. FR-vacl-20 replaces that claim. The change also raises <code>github.com/tailscale/hujson</code> to the commit <code>8cf2fc3ee7af</code>, which adds parser limits.</td></tr>
+<tr><td>2026-12-26</td><td>1</td><td><strong>The policy view separates a rejected document from a failed check, and it reads the current policy syntax of both control servers.</strong> The daemon reported each failure of the Headscale check route as a rejected document, for example a rate limit or a refused API key. FR-policy-29 states the correct behaviour. A Headscale check now also separates a failed assertion from a document error (FR-vadv-17), because both Headscale 0.29 and 0.30 state the difference. Measured with the released binaries of Headscale v0.29.9 and v0.30.0-beta.1. Headscale 0.30 states its policy mode on a read, so a document in the file policy mode is read-only from the first read (FR-vacl-24). The Postures section reads the object form that Tailscale recommends since 2026-10-08 (FR-vadv-20). The view states the limits <code>srcPosture</code> and <code>via</code> (FR-vacl-23) and the service approvers (FR-vadv-21).</td></tr>
+<tr><td>2026-12-26</td><td>1</td><td><strong>Two tailnets with one MagicDNS suffix are a stated conflict.</strong> Headscale 0.30 gives every new control server the suffix <code>tailnet.internal</code>. The DNS forwarder sent each query of a shared suffix to the last tailnet in sorted order, and <code>systemd-resolved</code> held the suffix on both links, with no event. FR-split-10 states one owner and one conflict event.</td></tr>
+<tr><td>2026-12-26</td><td>1</td><td><strong>Removal: the daemon no longer syncs the routes of a namespace.</strong> The package <code>internal/routing</code> read a field <code>Routes</code> of <code>tailscale status --json</code> that Tailscale does not write, so its list was always empty, and each tick deleted every route that an operator added to the main table of a namespace. <code>tailscaled</code> writes its own routes into the table 52. The change removes the package, the action <code>sync_routes</code>, and the row <code>Routes</code> of the terminal interface. A read of both namespaces of the test host confirms the split between the two tables.</td></tr>
+<tr><td>2026-12-26</td><td>1</td><td><strong>The check of the chain <code>ts-input</code> reads its rules (extends FR-nft-73).</strong> Tailscale 1.98 and later reads the node attribute <code>disable-linux-cgnat-drop-rule</code>. <code>tailscaled</code> then keeps the jump to <code>ts-input</code> and writes no drop rule, and the daemon refused a host that drops nothing. The daemon now refuses only when the chain holds a drop rule, and the message names the attribute as a third remedy.</td></tr>
+<tr><td>2026-12-26</td><td>1</td><td><strong>The daemon runs no <code>tailscale up</code> for a tailnet that holds a login.</strong> After a restart of the host, <code>tailscaled</code> restores its login from the state file. The daemon then ran <code>tailscale up</code> with its own flags, and that command failed for each tailnet with another preference, for example <code>--accept-routes</code>. The status showed an error for a tailnet that worked. The daemon now runs <code>tailscale set --accept-dns=true</code> for such a tailnet. The guide of host access names <code>tailscale set --accept-routes</code>, because <code>up --accept-routes</code> fails on a Headscale tailnet.</td></tr>
+<tr><td>2026-12-26</td><td>1</td><td><strong>The guides name the commands and the policy checks of Headscale 0.30.</strong> Headscale 0.30 renames <code>apikeys</code> to <code>api keys</code>, and it does not start with a stored policy that holds a removed syntax. A run of the 0.30.0-beta.1 binary confirms each form that the guide lists. Two notes of the visual policy editor named a defect that version 1.9.1 no longer has, and the change removes them.</td></tr>
+<tr><td>2026-12-26</td><td>1</td><td><strong>The documentation for release 1.9.1.</strong> The upgrade page gains the section Upgrade to version 1.9.1: the owner of a shared MagicDNS suffix, the routes of a namespace, the removed action <code>sync_routes</code> and field <code>Routes</code>, and a check of the rules that an earlier visual policy editor changed.</td></tr>
 </table></div>
 <h2 id="issue-map">Issue map</h2>
 <p>Every epic of version 1.0 is on the tracker. Epics 5 to 9 were filed on 2026-08-05, after the security audit closed, so that each decomposition carries the audit findings it must fix.</p>
@@ -926,6 +942,7 @@ secrets_file: /etc/hydrascale/secrets.yaml</code></pre>
 <tr><td>console-foundation</td><td>FR-console-1 to 47</td><td>#141 #142 #143 #144 #145 #146</td></tr>
 <tr><td>console-access-editor</td><td>FR-editor-1 to 33</td><td>#148 #149 #150 #151 #152</td></tr>
 <tr><td>upstream-policy</td><td>FR-policy-1 to 28</td><td>#154 #155 #156 #157 #158 #159</td></tr>
+<tr><td>upstream-policy</td><td>FR-policy-29</td><td>none, version 1.9.1</td></tr>
 <tr><td>docs-and-release</td><td>FR-docs-1 to 27</td><td>#161 #162 #163 #164 #165</td></tr>
 <tr><td>agent-skills</td><td>FR-skills-1 to 4</td><td>#247</td></tr>
 <tr><td>agent-skills</td><td>FR-skills-5 to 7</td><td>#248</td></tr>
@@ -945,6 +962,7 @@ secrets_file: /etc/hydrascale/secrets.yaml</code></pre>
 <tr><td>visual-acl-editor</td><td>FR-vacl-10 to 12</td><td>#317</td></tr>
 <tr><td>visual-acl-editor</td><td>FR-vacl-13 to 16</td><td>#318</td></tr>
 <tr><td>visual-acl-editor</td><td>FR-vacl-17 to 19</td><td>#319</td></tr>
+<tr><td>visual-acl-editor</td><td>FR-vacl-20 to 24</td><td>none, version 1.9.1</td></tr>
 <tr><td>visual-policy-advanced</td><td>FR-vadv-1 to 5</td><td>#321</td></tr>
 <tr><td>visual-policy-advanced</td><td>FR-vadv-6, 7</td><td>#322</td></tr>
 <tr><td>visual-policy-advanced</td><td>FR-vadv-8, 9</td><td>#323</td></tr>
@@ -952,6 +970,7 @@ secrets_file: /etc/hydrascale/secrets.yaml</code></pre>
 <tr><td>visual-policy-advanced</td><td>FR-vadv-12 to 14</td><td>#325</td></tr>
 <tr><td>visual-policy-advanced</td><td>FR-vadv-15 to 17</td><td>#353</td></tr>
 <tr><td>visual-policy-advanced</td><td>FR-vadv-18, 19</td><td>#389</td></tr>
+<tr><td>visual-policy-advanced</td><td>FR-vadv-20, 21</td><td>none, version 1.9.1</td></tr>
 <tr><td>docs-site</td><td>FR-site-1 to 46</td><td>#428 #429 #430 #431 #432</td></tr>
 <tr><td>readme-slim</td><td>FR-readme-1 to 11</td><td>#433</td></tr>
 <tr><td>agent-skills-refresh</td><td>FR-refresh-1 to 35</td><td>#434 #435 #436 #437 #438</td></tr>

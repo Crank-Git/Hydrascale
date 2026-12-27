@@ -519,7 +519,7 @@ test("the settings view never shows a credential", () => {
   // SA-1 was an auth key in the body of GET /api/status. config.Tailnet carries the tag
   // json:"-" on AuthKey now, and this test states the second rule: the settings view
   // renders no field of the status body other than the five that it names.
-  const key = "tskey-auth-kNotARealKey-000000000000";
+  const key = "tskey-auth-kNotARealKey000000";
   const status = statusBody({
     desired: { corp: { id: "corp", auth_key: key } },
     secrets: { headscale_api_key: key, oauth_client_secret: key },
